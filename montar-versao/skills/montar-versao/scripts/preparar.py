@@ -200,7 +200,7 @@ def ids_em_commits(repo, ramo, base):
 def ids_em_prs(repo_slug):
     """IDs WEB/IN no título ou na branch dos PRs abertos para alpha ou homolog."""
     prs = bb(f"{repo_slug}/pullrequests",
-             {"state": "OPEN", "q": 'destination.branch.name="alpha" OR destination.branch.name="homolog"',
+             {"q": 'state="OPEN" AND (destination.branch.name="alpha" OR destination.branch.name="homolog")',
               "pagelen": 50, "fields": "next,values.id,values.title,values.source.branch.name"})
     achados = {}
     for pr in prs:
