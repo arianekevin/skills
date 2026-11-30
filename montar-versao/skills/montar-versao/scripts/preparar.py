@@ -39,6 +39,7 @@ CAMPO = "Versão"
 PID = {"Type": "Rotina", "Projeto": "Release e CI/CD", "Priority": "1 - Urgente"}
 OUTROS_LIMITE = int(os.environ.get("OUTROS_LIMITE", "8"))  # itens num ticket que junta seções
 RESPONSAVEL = os.environ.get("PREPARAR_RESPONSAVEL", "Hugo_Freitas")
+RESPONSAVEL_OUTROS = os.environ.get("PREPARAR_RESPONSAVEL_OUTROS", "Claude_Bot")
 RE_VERSAO = re.compile(r"^v\d{2}\.[1-4]\.\d{3}$")
 RE_BACKEND = re.compile(r"^v\d{2}\.[1-4]\.\d{3}(\.\d+)?$")  # o que a troca automática pode sobrescrever
 A_DEFINIR = "a definir"
@@ -302,7 +303,8 @@ def outros(a, mat, gravar, tem_valor=True):
         else:
             campos = [{"name": "State", "$type": "StateIssueCustomField", "value": {"name": ESTADO}},
                       {"name": CAMPO, "$type": "SingleVersionIssueCustomField", "value": {"name": a.versao}},
-                      {"name": "Ambiente de Teste", "$type": "SingleEnumIssueCustomField", "value": {"name": "Alpha"}}]
+                      {"name": "Ambiente de Teste", "$type": "SingleEnumIssueCustomField", "value": {"name": "Alpha"}},
+                      {"name": "Responsável", "$type": "SingleUserIssueCustomField", "value": {"login": RESPONSAVEL_OUTROS}}]
             novo = yt("issues", {"fields": "idReadable"}, "POST",
                       {"project": {"id": projeto_id("WEB")}, "summary": titulo, "description": desc, "customFields": campos})
             feitos.append(novo["idReadable"])

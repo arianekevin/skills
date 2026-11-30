@@ -74,6 +74,8 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    pelo dele, mesmo fora desta versão. Para cada área, o QA recebe o que pode ter sido
    impactado. Não é o detalhe do commit. Exemplo: um LAT mexeu no filtro da listagem de
    contatos, então o item é "Listagens de contatos".
+   Os tickets de "Outros ajustes" saem no WEB com Responsável Claude Bot (login
+   `Claude_Bot`; muda com `PREPARAR_RESPONSAVEL_OUTROS`), não com quem rodou.
    1. Material: `REPO=<clone> python3 scripts/preparar.py --versao <versão>
       --outros-material [--manter ...] [--trocar ...] > material.json`. São os commits da
       versão, com assunto e arquivos, sem os que citam algum ticket. Commit que cita um
