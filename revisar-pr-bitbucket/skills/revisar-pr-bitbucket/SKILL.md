@@ -213,6 +213,10 @@ Por isso, todo `porque` de nota 7–9 que traz ressalva ("fora do escopo", "assu
 
 PR de permissão sem as duas provas do item "PR que acrescenta ou muda checagem de permissão" (Como revisar): `seguranca` 6 ou menos.
 
+PR que guarda o estado anterior de um objeto (para histórico, auditoria, comparação ou evento): a cópia do "antes" só vale se nada escreveu no objeto antes dela. Para cada rota que chega ao código (tela, versão da API, importação, job), mostre no `porque` de `ticket`, na ordem em que rodam, cada linha entre a entrada da rota e a cópia do "antes" que escreve no mesmo objeto, com `arquivo:linha` — inclusive mapeador, conversor ou serviço anterior ao trecho do PR, que costuma carregar o objeto e já aplicar o que veio na requisição. Não basta a linha que decide nem a porta percorrida: é a ordem das escritas no caminho inteiro.
+- Escrita no objeto antes da cópia: o "antes" sai igual ao "depois". É achado (`nao_corrige_o_ticket` se acontece em toda rota do ticket, `parcial` se em parte delas), `ticket` 6 ou menos e o veredito é ajuste.
+- Rota que chega ao código e não foi percorrida até a cópia: ⚠️ com "(a confirmar: a rota, da entrada até a cópia)", `ticket` 6 ou menos e o veredito é ajuste.
+
 O registro é estatística da esteira, não muda o veredito nem o comentário.
 
 ## Calibração
