@@ -62,7 +62,7 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
      (só fast-forward);
    - cria o valor `<versão>` no campo Versão do YouTrack (bundle compartilhado);
    - põe a versão nos tickets que entram;
-   - cria no PID o ticket "Versão - DD/MM" (DD/MM = próxima segunda), com Type Rotina,
+   - cria no PID o ticket "Versão - DD/MM" (DD/MM = a segunda mais próxima que não acabou: montando na segunda, é a própria), com Type Rotina,
      Responsável Hugo Freitas, Projeto "Release e CI/CD", Prioridade Urgente e o campo
      Versão.
 

@@ -10,7 +10,7 @@
    Serviço com commit no ramo de teste que a última principal dele não tem entra na versão
    mesmo sem ticket apto: a versão leva tudo que foi commitado. Projeto "fora" (reloaded) não.
 3. Cria (ou atualiza, se já existe) o ticket de versão no PID para o Hugo:
-   "Versão - DD/MM", com DD/MM = próxima segunda.
+   "Versão - DD/MM", com DD/MM = a segunda mais próxima que não acabou (hoje, se for segunda).
    A linha "App" sai com a versão que está no insider hoje (a mais recente da principal
    anterior, com hotfix), já no preparo, e é refeita a cada rodada (preparo e montagem).
 
@@ -373,7 +373,7 @@ def campo(issue, nome):
 
 def proxima_segunda(hoje=None):
     hoje = hoje or datetime.date.today()
-    return hoje + datetime.timedelta(days=(7 - hoje.weekday()) or 7)
+    return hoje + datetime.timedelta(days=(7 - hoje.weekday()) % 7)
 
 
 def descricao(versao, servicos, app):
