@@ -337,11 +337,14 @@ def carregar_conf():
             for x in partes[2:]:
                 if x.startswith("ramo="):
                     RAMO_DA_VERSAO[partes[0].lower()] = "origin/" + x[5:]
-            resto = [x for x in partes[2:] if not x.startswith("ramo=")]
+            if "app" in partes[2:]:
+                APP_TAMBEM.add(partes[0].lower())
+            resto = [x for x in partes[2:] if not x.startswith("ramo=") and x != "app"]
             conf[partes[0].lower()] = (partes[1], " ".join(resto) or partes[0])
     return conf
 
 
+APP_TAMBEM = set()  # slugs cuja imagem também vai na seção App (token "app" no projetos.conf)
 RAMO_DA_VERSAO = {}  # slug -> ramo de onde a versão sai, quando não é o de teste
 
 
@@ -378,8 +381,10 @@ def proxima_segunda(hoje=None):
     return hoje + datetime.timedelta(days=(7 - hoje.weekday()) % 7)
 
 
-def descricao(versao, servicos, app):
-    linhas = ["--- App ---", f"Imagem do crm: {app or A_DEFINIR}", f"Vue: {A_DEFINIR}", "", "",
+def descricao(versao, servicos, app, app_servicos=()):
+    linhas = ["--- App ---", f"Imagem do crm: {app or A_DEFINIR}"]
+    linhas += [f"Imagem do serviço {rot}: {tag}" for rot, tag in app_servicos]
+    linhas += [f"Vue: {A_DEFINIR}", "", "",
               "--- Insider ---", f"Imagem do crm: {versao}"]
     linhas += [f"Imagem do serviço {rot}: {versao}" for rot in servicos]
     linhas += [f"Vue: {A_DEFINIR}"]
@@ -411,9 +416,10 @@ def mesclar(antiga, nova):
             secao = _secao(l)
             cabecalhos[secao] = l
         elif ":" in l and (secao, l.split(":")[0]) in chaves_novas:
-            if A_DEFINIR not in l and (secao, l.split(":")[0]) not in DO_SCRIPT:
+            do_script = (secao, l.split(":")[0]) in DO_SCRIPT or (secao == "App" and l.startswith("Imagem do serviço "))
+            if A_DEFINIR not in l and not do_script:
                 feitas[(secao, l.split(":")[0])] = l
-        elif l.strip() and not l.startswith("Imagem do serviço "):
+        elif l.strip() and not (l.startswith("Imagem do serviço ") and secao != "App"):
             extras.setdefault(secao, []).append(l)
     saida, secao = [], ""
     linhas = nova.splitlines()
@@ -440,6 +446,8 @@ def main():
                     help="tickets cuja Versão de outra linha (ex.: vue26.4.005) pode ser trocada, já confirmado")
     ap.add_argument("--manter", nargs="+", default=[], metavar="ID",
                     help="tickets que ficam na Versão de outra linha e fora desta, já confirmado")
+    ap.add_argument("--candidatos", action="store_true",
+                    help="imprime os serviços com commit desde a última versão (slug, n, ramo, clone, avisos) e sai")
     ap.add_argument("--outros-material", action="store_true",
                     help="imprime em JSON os commits da versão sem ticket nela e sai")
     ap.add_argument("--outros", metavar="ARQUIVO",
@@ -454,7 +462,7 @@ def main():
     # 1. Tickets aptos e os projetos onde cada um tem commit ou PR.
     desde = (datetime.date.today() - datetime.timedelta(days=90)).isoformat()
     estados = ", ".join("{%s}" % e for e in ESTADOS_ENTRAM)
-    aptos = yt("issues", {"query": f"project: {', '.join(PROJETOS)} State: {estados} updated: {desde} .. Today",
+    aptos = [] if a.candidatos else yt("issues", {"query": f"project: {', '.join(PROJETOS)} State: {estados} updated: {desde} .. Today",
                           "fields": "idReadable,summary,description,customFields(name,value(name)),comments(text)",
                           "$top": 500})
     por_id = {i["idReadable"]: i for i in aptos}
@@ -479,7 +487,7 @@ def main():
         else:
             ramo, commits = None, set()
         try:
-            prs = ids_em_prs(f"{WORKSPACE}/{s}")
+            prs = {} if a.candidatos else ids_em_prs(f"{WORKSPACE}/{s}")
         except SystemExit:
             if s in clones:
                 raise
@@ -515,6 +523,12 @@ def main():
         candidatos[s] = {"n": n, "base": base, "ramo": ramo, "avisos": avisos}
         if n:
             achados.setdefault(s, {})
+
+    if a.candidatos:
+        for s, c in sorted(candidatos.items()):
+            if c["n"]:
+                print("\t".join([s, str(c["n"]), c["ramo"], clones[s], "; ".join(c["avisos"]) or "-"]))
+        return
 
     # Quem sobe na segunda. Projeto com ticket ou commit que a lista não conhece trava a gravação.
     # SEM_SERVICO="slug1 slug2": candidatos que quem acionou deixou fora desta versão.
@@ -562,7 +576,12 @@ def main():
     # agora. A linha é do script (DO_SCRIPT): cada rodada a refaz com o hotfix mais novo.
     anterior = ultima_principal(crm, antes_de=a.versao)
     app = mais_recente_da(crm, anterior) if anterior else None
-    desc = descricao(a.versao, servicos, app)
+    app_servicos = []
+    for s in sorted(APP_TAMBEM):
+        tag = mais_recente_da(clones[s], anterior) if anterior and s in clones else None
+        if tag:
+            app_servicos.append((conf[s][1], tag))
+    desc = descricao(a.versao, servicos, app, app_servicos)
     if existente:
         desc = mesclar(existente[0].get("description"), desc)
 

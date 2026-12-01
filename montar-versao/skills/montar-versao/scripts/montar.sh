@@ -172,6 +172,29 @@ principal)
   if [ $ja_tem_bump = 1 ]; then
     echo "Pom:              já em $versao_pom (preparo fez o bump); a tag vai na ponta"
   fi
+  candidatos=""
+  if [ -z "${SEM_YOUTRACK:-}" ]; then
+    candidatos=$(REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --candidatos) || exit $?
+  fi
+  if [ -n "$candidatos" ]; then
+    echo "Serviços com commit desde a última versão (cada um recebe a tag $nova):"
+    while IFS=$'\t' read -r s n ramo clone avisos; do
+      echo "  $s: $n commit(s) em $ramo$([ "$avisos" = "-" ] || echo "  AVISO: $avisos")"
+    done <<<"$candidatos"
+    if [ $plano = 0 ] && [ -z "${SERVICOS+x}" ]; then
+      echo "A CONFIRMAR: quais serviços entram? Pergunte a quem acionou (escolha múltipla) e rode de novo com" >&2
+      echo "  SERVICOS=\"slug1 slug2\"  (ou SERVICOS=nenhum). Nada foi criado." >&2
+      exit 5
+    fi
+  fi
+  escolhidos=""
+  [ "${SERVICOS:-}" = "nenhum" ] || escolhidos=${SERVICOS:-}
+  sem=""
+  while IFS=$'\t' read -r s _; do
+    [ -n "$s" ] || continue
+    case " $escolhidos " in *" $s "*) ;; *) sem="$sem $s" ;; esac
+  done <<<"$candidatos"
+  [ -z "$sem" ] || export SEM_SERVICO="${SEM_SERVICO:-}$sem"
   [ $plano = 1 ] && { [ -n "$anterior" ] && echo "Depois: insider → $nova, master → $anterior (fast-forward)"; echo "(plano: nada criado)"; exit 0; }
 
   if [ $ja_tem_bump = 1 ]; then
@@ -196,6 +219,13 @@ principal)
   fi
   echo "Pronto: tag $nova e ${ALPHA#origin/} no origin, em $(git log -1 --format='%h %s' "refs/tags/$nova")"
   [ -n "${SEM_PROMOVER:-}" ] || promover "$nova"
+  for s in $escolhidos; do
+    linha=$(awk -F'\t' -v s="$s" '$1==s' <<<"$candidatos")
+    [ -n "$linha" ] || { echo "ERRO: $s não é candidato (sem commit ou fora da lista)" >&2; continue; }
+    echo; echo "== serviço $s =="
+    IFS=$'\t' read -r _ _ ramo clone _ <<<"$linha"
+    REPO="$clone" ALPHA="$ramo" bash "$AQUI/montar.sh" servico "$nova" || echo "ERRO: serviço $s falhou (exit $?)" >&2
+  done
   # YouTrack: tickets que ficaram aptos na semana e a linha App do ticket de versão.
   [ -n "${SEM_YOUTRACK:-}" ] || { echo; REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --montagem ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER} ${OUTROS:+--outros $OUTROS}; }
   ;;

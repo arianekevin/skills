@@ -139,6 +139,11 @@ foi commitado. O plano lista em "Candidatos a tag" todo serviço com ramo de tes
 commits cada um traz. Projeto `fora` não entra; projeto fora do `projetos.conf` com commit
 cai em `A CONFIRMAR`; `SEM_SERVICO="slug ..."` tira um candidato desta versão.
 
+**Serviços na App.** A seção App do ticket de versão leva o crm e os serviços marcados com
+`app` no `projetos.conf` (ex.: `sparknectarbi entra BI3 app`), cada um na tag mais recente
+(com hotfix) da principal anterior, igual ao que está no insider. A linha é do script e é refeita
+a cada rodada. Serviço que não sobe na App (ndesk, whatsapp-extension) fica sem a marca.
+
 **Descrição do ticket de versão.** No preparo, a Insider sai com o crm e os serviços na
 versão nova. A App sai com a imagem do crm que está no insider hoje: a principal anterior
 com o hotfix mais recente já criado. A linha App do crm é sempre do script: toda rodada
@@ -168,13 +173,17 @@ Vue fica "a definir". As outras linhas preenchidas à mão nunca são sobrescrit
    desatualizados. Gere o material de novo com `--montagem` e refaça o agrupamento a partir
    do anterior. Depois rode o YouTrack com `--outros <json>`. O material da montagem vai até
    a tag.
-4. Serviços: sempre, em toda principal, leve a quem acionou a lista "Candidatos a tag" do
-   plano, como escolha múltipla (marcados por padrão os que têm commit e não têm AVISO).
-   Todo serviço com ramo de teste aparece nela, com ou sem ticket, com os commits desde a
-   última versão que o ramo dele já contém. Explique cada AVISO em uma linha: tag de versão
-   fora do ramo (alguém tagueou uma feature na master) ou tag desta versão que já existe.
-   Monte só os escolhidos (ver abaixo). Os que ficarem fora vão em `SEM_SERVICO="slug ..."`
-   na rodada do YouTrack, para a Insider do ticket de versão não listá-los.
+4. Serviços: sempre, em toda principal. O `montar.sh principal` lista os serviços com commit
+   desde a última versão (os "Candidatos a tag") e **para com saída 5 antes de criar qualquer
+   coisa** até receber `SERVICOS="slug1 slug2"` (ou `SERVICOS=nenhum`). Leve a lista a quem
+   acionou, como escolha múltipla (marcados por padrão os que têm commit e não têm AVISO),
+   explicando cada AVISO em uma linha: tag de versão fora do ramo ou tag desta versão que já
+   existe. Rode de novo com os escolhidos: o script monta a principal e, em seguida, cria a tag
+   do CRM em cada serviço escolhido, dá push (a tag dispara a build) e promove o insider dele.
+   Os que ficarem fora entram em `SEM_SERVICO` sozinhos, e a Insider do ticket de versão não os
+   lista. `montar.sh principal --plano` mostra a lista sem exigir resposta. Nunca dê a
+   montagem por fechada só com o ticket atualizado: serviço com commit sem tag não tem imagem.
+   Falha ao montar um serviço aparece como ERRO e não derruba os outros.
 
 ## Serviço que sobe junto
 
