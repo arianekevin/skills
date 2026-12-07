@@ -277,6 +277,16 @@ def youtrack(method, path, body=None):
         return json.loads(raw) if raw else None
 
 
+def earlier_rework_notes(ticket, head):
+    try:
+        me = (youtrack("GET", "users/me?fields=login") or {}).get("login")
+        cs = youtrack("GET", f"issues/{ticket}/comments?fields=id,deleted,text,author(login)&$top=500") or []
+    except Exception:
+        return []
+    return [c["id"] for c in cs if me and not c.get("deleted") and (c.get("author") or {}).get("login") == me
+            and (c.get("text") or "").startswith(head)]
+
+
 def ticket_rework(base, pr):
     """Request changes aplicado: o ticket do PR recebe o porquê e vai para o estado de retrabalho."""
     target = os.environ.get("REVISOR_TICKET_REWORK")
@@ -292,13 +302,19 @@ def ticket_rework(base, pr):
         return
     said = [c for c in paginate(f"{base}/{pr}/comments", {"pagelen": 100}) if not c.get("deleted")]
     said = said[-1]["content"]["raw"].strip() if said else ""
-    text = (f"O PR #{pr} recebeu pedido de mudança na revisão automática: {d['links']['html']['href']}\n\n"
-            + (said or "(sem comentário no PR)"))
+    head = f"O PR #{pr} recebeu pedido de mudança na revisão automática:"
+    text = f"{head} {d['links']['html']['href']}\n\n" + (said or "(sem comentário no PR)")
     for t in ids:
         try:
             i = youtrack("GET", f"issues/{t}?fields=customFields(name,$type,value(name,isResolved))")
             field = next(f for f in i["customFields"] if f["name"] == "State")
+            earlier = earlier_rework_notes(t, head)
             youtrack("POST", f"issues/{t}/comments?fields=id", {"text": text})
+            for cid in earlier:
+                try:
+                    youtrack("DELETE", f"issues/{t}/comments/{cid}")
+                except Exception as e:
+                    print(f"ticket {t}: aviso anterior não apagado ({str(e)[:120]})")
             if (field.get("value") or {}).get("isResolved") or (field.get("value") or {}).get("name") == target:
                 print(f"ticket {t}: comentário (estado mantido: {(field.get('value') or {}).get('name')})")
                 continue
