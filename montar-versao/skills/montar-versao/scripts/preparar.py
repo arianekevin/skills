@@ -8,7 +8,7 @@
    ainda fora da última versão, ou PR aberto para a alpha, no nectarcrm ou num serviço que
    sobe junto (sparknectarbi, automation-flow). Põe a versão no campo "Versão" deles.
    Serviço com commit no ramo de teste que a última principal dele não tem entra na versão
-   mesmo sem ticket apto: a versão leva tudo que foi commitado. Projeto "fora" (reloaded) não.
+   mesmo sem ticket apto: a versão leva tudo que foi commitado. Projeto "fora" não.
 3. Cria (ou atualiza, se já existe) o ticket de versão no PID para o Hugo:
    "Versão - DD/MM", com DD/MM = a segunda mais próxima que não acabou (hoje, se for segunda).
    A linha "App" sai com a versão que está no insider hoje (a mais recente da principal
@@ -54,7 +54,7 @@ CONF_INICIAL = """# Projetos com ambiente de teste (alpha ou homolog) e se sobem
 # confirmar com quem acionou a skill; a resposta vem para cá.
 sparknectarbi    entra  BI3
 automation-flow  entra  automation-flow
-nectar-reloaded  fora   # Vue sobe à parte (linha Vue do ticket de versão)
+nectar-reloaded  entra  Vue  app
 """
 
 
@@ -384,10 +384,8 @@ def proxima_segunda(hoje=None):
 def descricao(versao, servicos, app, app_servicos=()):
     linhas = ["--- App ---", f"Imagem do crm: {app or A_DEFINIR}"]
     linhas += [f"Imagem do serviço {rot}: {tag}" for rot, tag in app_servicos]
-    linhas += [f"Vue: {A_DEFINIR}", "", "",
-              "--- Insider ---", f"Imagem do crm: {versao}"]
+    linhas += ["", "", "--- Insider ---", f"Imagem do crm: {versao}"]
     linhas += [f"Imagem do serviço {rot}: {versao}" for rot in servicos]
-    linhas += [f"Vue: {A_DEFINIR}"]
     return "\n".join(linhas)
 
 
@@ -419,7 +417,7 @@ def mesclar(antiga, nova):
             do_script = (secao, l.split(":")[0]) in DO_SCRIPT or (secao == "App" and l.startswith("Imagem do serviço "))
             if A_DEFINIR not in l and not do_script:
                 feitas[(secao, l.split(":")[0])] = l
-        elif l.strip() and not (l.startswith("Imagem do serviço ") and secao != "App"):
+        elif l.strip() and not (l.startswith("Imagem do serviço ") and secao != "App") and l != f"Vue: {A_DEFINIR}":
             extras.setdefault(secao, []).append(l)
     saida, secao = [], ""
     linhas = nova.splitlines()

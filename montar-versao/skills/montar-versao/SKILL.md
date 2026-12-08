@@ -22,7 +22,7 @@ hotfix) que ela montar, e no commit de bump da principal na alpha — em mais na
 ```
 montar.sh preparar  [--plano]                          # próxima principal: bump + YouTrack
 montar.sh principal [--plano]                          # sempre da ponta da origin/alpha
-montar.sh hotfix    [--plano] [--base vYY.T.NNN] <commit>...
+montar.sh hotfix    [--plano] [--base vYY.T.NNN] [--numero vYY.T.NNN.H] <commit>...
 montar.sh servico   [--plano] <tag-do-crm>             # no clone do serviço
 ```
 
@@ -30,7 +30,8 @@ montar.sh servico   [--plano] <tag-do-crm>             # no clone do serviço
 
 - Principal: `vYY.T.NNN` — YY ano, T trimestre da data de hoje (1–4), NNN sequência
   de 3 dígitos no trimestre, recomeça em 001. É o que as tags v26.1–v26.4 seguem.
-- Hotfix: `vYY.T.NNN.H` — H sequência sobre aquela principal.
+- Hotfix: `vYY.T.NNN.H` — H sequência sobre aquela principal, própria de cada repo; hotfix
+  de vários repos no mesmo dia leva a mesma tag em todos (ver Serviço que sobe junto).
 - O script calcula; nunca escolha número à mão.
 - Serviço que sobe junto (sparknectarbi etc.): a tag é **sempre a do CRM**, mesmo que a
   sequência do serviço pule números. Nunca calcule número próprio para o serviço.
@@ -130,8 +131,11 @@ O nectarcrm sempre entra. Os outros projetos seguem o `projetos.conf`:
 - `entra`: o ticket entra na versão, e o projeto ganha a linha `Imagem do serviço <rótulo>:
   <versão>` no ticket de versão. Na montagem, o projeto recebe a tag do CRM
   (`montar.sh servico`).
-- `fora`: projeto que não sobe na segunda, como o reloaded, cujo Vue sobe à parte. O
-  ticket só dele fica fora.
+- `fora`: projeto que não sobe na segunda. O ticket só dele fica fora.
+
+O Vue (nectar-reloaded) é serviço como os outros: tag do CRM na ponta da alpha, sem
+branch de versão e sem prefixo `h`. No YouTrack, ticket do Vue vai no mesmo valor `vYY.T.NNN`
+do CRM; valor `vue…` não se cria mais. Os `vue…` antigos ficam como estão.
 
 **Serviço entra pelo commit, não só pelo ticket.** Clone com commit no ramo de teste que a
 última principal dele não tem entra na versão mesmo sem ticket apto: a versão leva tudo que
@@ -148,7 +152,8 @@ a cada rodada. Serviço que não sobe na App (ndesk, whatsapp-extension) fica se
 versão nova. A App sai com a imagem do crm que está no insider hoje: a principal anterior
 com o hotfix mais recente já criado. A linha App do crm é sempre do script: toda rodada
 (preparo, montagem ou só o YouTrack) a refaz com o hotfix mais novo, mesmo já preenchida.
-Vue fica "a definir". As outras linhas preenchidas à mão nunca são sobrescritas.
+O Vue sai como `Imagem do serviço Vue`, igual aos outros; a linha antiga `Vue: a definir`
+some. As outras linhas preenchidas à mão nunca são sobrescritas.
 
 ## Versão principal
 
@@ -164,8 +169,7 @@ Vue fica "a definir". As outras linhas preenchidas à mão nunca são sobrescrit
      recente da principal anterior, com hotfix). Hotfix criado depois: rode só o YouTrack
      (abaixo) e a App acompanha.
 
-   Vue continua "a definir": não há onde ler essa tag. Se sair `A CONFIRMAR` (saída 5),
-   a tag já subiu. Resolva como no preparo e rode só o YouTrack:
+   Se sair `A CONFIRMAR` (saída 5), a tag já subiu. Resolva como no preparo e rode só o YouTrack:
    `REPO=<clone> python3 scripts/preparar.py --versao <versão> --montagem`.
    `SEM_YOUTRACK=1` pula esse passo.
 
@@ -195,7 +199,13 @@ Quando o pedido inclui um serviço (ex.: "gera a versão no crm e no sparknectar
 3. Depois de montar o CRM, rode `montar.sh servico <tag-do-crm>` em cada serviço. A tag
    vai direto na ponta da alpha do serviço, **sem bump**: o bump é só do CRM.
 4. Hotfix de serviço: `REPO=<clone do serviço> montar.sh hotfix ...` (o modo `servico`
-   recusa hotfix). Sem bump de pom; a base é a tag da principal que o serviço já tem.
+   recusa hotfix). Sem bump de pom; a base é a tag da principal que o serviço já tem. O H
+   segue a sequência do próprio repo. O do app vai na principal anterior (`--base`), sem
+   sufixo `-app`.
+5. **Hotfix de mais de um repo no mesmo dia** (ex.: CRM e Vue): todos saem com a mesma tag,
+   mesmo que um deles pule números. Rode `--plano` em cada repo, pegue o maior "Nova" e monte
+   cada um com `--numero <essa tag>`. Ex.: CRM em `v26.4.013.3` e Vue em `v26.4.013.1` saem os
+   dois `v26.4.013.4`. Hotfix de um repo só não olha os outros.
 
 ## Hotfix
 

@@ -51,11 +51,12 @@ existe_tag() { git rev-parse -q --verify "refs/tags/$1" >/dev/null; }
 periodo() { echo "v$(date +%y).$(( ($(date +%-m) - 1) / 3 + 1 ))"; }
 
 modo=${1:-}; shift || true
-plano=0; base_pedida=""; args=()
+plano=0; base_pedida=""; numero_pedido=""; args=()
 while [ $# -gt 0 ]; do
   case $1 in
     --plano) plano=1 ;;
     --base) base_pedida=${2:?--base precisa de uma tag}; shift ;;
+    --numero) numero_pedido=${2:?--numero precisa de uma tag}; shift ;;
     *) args+=("$1") ;;
   esac
   shift
@@ -242,6 +243,11 @@ hotfix)
   base=$(versoes | grep -E "^${principal//./\\.}(\.[0-9]+)?$" | tail -1)
   ultimo_h=$(echo "$base" | awk -F. 'NF==4 {print $4} NF==3 {print 0}')
   nova="$principal.$((ultimo_h + 1))"
+  if [ -n "$numero_pedido" ]; then
+    grep -qE "^${principal//./\\.}\.[0-9]+$" <<<"$numero_pedido" || erro "--numero $numero_pedido não é hotfix de $principal"
+    [ "${numero_pedido##*.}" -gt "$ultimo_h" ] || erro "--numero $numero_pedido não passa do último hotfix ($base)"
+    nova=$numero_pedido
+  fi
   branch="hotfix/$nova"
   existe_tag "$nova" && erro "tag $nova já existe"
   git show-ref -q --verify "refs/heads/$branch" && erro "branch local $branch já existe"
