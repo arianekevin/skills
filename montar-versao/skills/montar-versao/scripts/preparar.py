@@ -45,7 +45,7 @@ RE_BACKEND = re.compile(r"^v\d{2}\.[1-4]\.\d{3}(\.\d+)?$")  # o que a troca auto
 A_DEFINIR = "a definir"
 # Linhas que são sempre do script: a App acompanha o insider de agora (principal anterior com o
 # hotfix mais recente), então é refeita a cada rodada, mesmo já preenchida.
-DO_SCRIPT = {("App", "Imagem do crm")}
+DO_SCRIPT = {("App", "Imagem do crm"), ("Insider", "Imagem do crm")}
 WORKSPACE = os.environ.get("BITBUCKET_WORKSPACE", "gitcolmeia")
 CONF = os.path.expanduser(os.environ.get("PREPARAR_CONF", "~/.claude/montar-versao/projetos.conf"))
 CONF_INICIAL = """# Projetos com ambiente de teste (alpha ou homolog) e se sobem na versão de bugfix de segunda.
@@ -147,6 +147,18 @@ def base_no_ramo(repo, ramo, antes_de=None):
             return t
     r = subprocess.run(["git", "-C", repo, "describe", "--tags", "--abbrev=0", ramo], capture_output=True, text=True)
     return r.stdout.strip() or None
+
+
+def chave(tag):
+    return [int(x) for x in tag[1:].split(".")] if RE_BACKEND.match(tag or "") else []
+
+
+def base_da_versao(repo, ramo, antes_de=None):
+    base = base_no_ramo(repo, ramo, antes_de)
+    ultima = ultima_principal(repo, antes_de=antes_de)
+    if ultima and chave(ultima) > chave(base)[:3] and not contem(repo, ultima, ramo):
+        return ultima, f"{ultima} fora de {ramo}"
+    return base, None
 
 
 def mais_recente_da(repo, principal):
@@ -381,11 +393,11 @@ def proxima_segunda(hoje=None):
     return hoje + datetime.timedelta(days=(7 - hoje.weekday()) % 7)
 
 
-def descricao(versao, servicos, app, app_servicos=()):
+def descricao(versao, servicos, app, app_servicos=(), insider=None):
     linhas = ["--- App ---", f"Imagem do crm: {app or A_DEFINIR}"]
     linhas += [f"Imagem do serviço {rot}: {tag}" for rot, tag in app_servicos]
-    linhas += ["", "", "--- Insider ---", f"Imagem do crm: {versao}"]
-    linhas += [f"Imagem do serviço {rot}: {versao}" for rot in servicos]
+    linhas += ["", "", "--- Insider ---", f"Imagem do crm: {insider or versao}"]
+    linhas += [f"Imagem do serviço {rot}: {tag}" for rot, tag in servicos]
     return "\n".join(linhas)
 
 
@@ -417,7 +429,8 @@ def mesclar(antiga, nova):
             do_script = (secao, l.split(":")[0]) in DO_SCRIPT or (secao == "App" and l.startswith("Imagem do serviço "))
             if A_DEFINIR not in l and not do_script:
                 feitas[(secao, l.split(":")[0])] = l
-        elif l.strip() and not (l.startswith("Imagem do serviço ") and secao != "App") and l != f"Vue: {A_DEFINIR}":
+        elif l.strip() and not (l.startswith("Imagem do serviço ") and secao != "App") and l != f"Vue: {A_DEFINIR}" \
+                and not (l.startswith("Vue:") and (secao, "Imagem do serviço Vue") in chaves_novas):
             extras.setdefault(secao, []).append(l)
     saida, secao = [], ""
     linhas = nova.splitlines()
@@ -444,6 +457,8 @@ def main():
                     help="tickets cuja Versão de outra linha (ex.: vue26.4.005) pode ser trocada, já confirmado")
     ap.add_argument("--manter", nargs="+", default=[], metavar="ID",
                     help="tickets que ficam na Versão de outra linha e fora desta, já confirmado")
+    ap.add_argument("--ticket", action="store_true",
+                    help="só refaz a descrição do ticket de versão que já existe (depois de um hotfix) e sai")
     ap.add_argument("--candidatos", action="store_true",
                     help="imprime os serviços com commit desde a última versão (slug, n, ramo, clone, avisos) e sai")
     ap.add_argument("--outros-material", action="store_true",
@@ -460,7 +475,8 @@ def main():
     # 1. Tickets aptos e os projetos onde cada um tem commit ou PR.
     desde = (datetime.date.today() - datetime.timedelta(days=90)).isoformat()
     estados = ", ".join("{%s}" % e for e in ESTADOS_ENTRAM)
-    aptos = [] if a.candidatos else yt("issues", {"query": f"project: {', '.join(PROJETOS)} State: {estados} updated: {desde} .. Today",
+    so_git = a.candidatos or a.ticket
+    aptos = [] if so_git else yt("issues", {"query": f"project: {', '.join(PROJETOS)} State: {estados} updated: {desde} .. Today",
                           "fields": "idReadable,summary,description,customFields(name,value(name)),comments(text)",
                           "$top": 500})
     por_id = {i["idReadable"]: i for i in aptos}
@@ -480,12 +496,12 @@ def main():
             if not ramo:
                 continue
             buscar(repo)
-            base = ultima_principal(repo, antes_de=a.versao) if s == crm_slug else base_no_ramo(repo, ramo, a.versao)
+            base = ultima_principal(repo, antes_de=a.versao) if s == crm_slug else base_da_versao(repo, ramo, a.versao)[0]
             commits = ids_em_commits(repo, ramo, base)
         else:
             ramo, commits = None, set()
         try:
-            prs = {} if a.candidatos else ids_em_prs(f"{WORKSPACE}/{s}")
+            prs = {} if so_git else ids_em_prs(f"{WORKSPACE}/{s}")
         except SystemExit:
             if s in clones:
                 raise
@@ -510,15 +526,12 @@ def main():
         ramo = ramo_da_versao(repo, s) if ramo_de_teste(repo) else None
         if not ramo:
             continue
-        base = base_no_ramo(repo, ramo, a.versao)
+        base, fora_do_ramo = base_da_versao(repo, ramo, a.versao)
         avisos = []
-        ultima = ultima_principal(repo)
-        if ultima and ultima not in (base, a.versao) and not contem(repo, ultima, ramo):
-            avisos.append(f"{ultima} está fora de {ramo}")
         if contem(repo, a.versao, None):
             avisos.append(f"já tem {a.versao}" + ("" if contem(repo, a.versao, ramo) else f", fora de {ramo}"))
         n = len(commits_da_versao(repo, base, ramo))
-        candidatos[s] = {"n": n, "base": base, "ramo": ramo, "avisos": avisos}
+        candidatos[s] = {"n": n, "base": base, "ramo": ramo, "avisos": avisos, "fora_do_ramo": fora_do_ramo}
         if n:
             achados.setdefault(s, {})
 
@@ -532,8 +545,14 @@ def main():
     # SEM_SERVICO="slug1 slug2": candidatos que quem acionou deixou fora desta versão.
     sem_servico = set(os.environ.get("SEM_SERVICO", "").split())
     a_confirmar = sorted(s for s in achados if s != crm_slug and s not in conf and s not in sem_servico)
-    servicos = [conf[s][1] for s in sorted(achados)
-                if s != crm_slug and s not in sem_servico and conf.get(s, ("",))[0] == "entra"]
+    montada = contem(crm, a.versao, None)
+    servicos = []
+    for s in sorted(achados):
+        if s == crm_slug or s in sem_servico or conf.get(s, ("",))[0] != "entra":
+            continue
+        tag = mais_recente_da(clones[s], a.versao) if s in clones else None
+        if tag or not montada:
+            servicos.append((conf[s][1], tag or a.versao))
     origem, so_fora = {}, {}
     for s, ids in achados.items():
         situacao = "entra" if s == crm_slug else conf.get(s, ("a confirmar",))[0]
@@ -579,9 +598,26 @@ def main():
         tag = mais_recente_da(clones[s], anterior) if anterior and s in clones else None
         if tag:
             app_servicos.append((conf[s][1], tag))
-    desc = descricao(a.versao, servicos, app, app_servicos)
+    insider = mais_recente_da(crm, a.versao) if montada else None
+    desc = descricao(a.versao, servicos, app, app_servicos, insider)
     if existente:
         desc = mesclar(existente[0].get("description"), desc)
+
+    if a.ticket:
+        if not existente:
+            print(f"Ticket de versão de {a.versao}: não existe; nada feito")
+            return
+        pid = existente[0]["idReadable"]
+        print(f"Ticket de versão: {pid} ({existente[0]['summary']})")
+        print("  " + desc.replace("\n", "\n  "))
+        if a.plano:
+            print("(plano: nada gravado)")
+        elif existente[0].get("description") != desc:
+            yt(f"issues/{pid}", {"fields": "idReadable"}, "POST", {"description": desc})
+            print(f"Pronto: descrição de {pid} atualizada")
+        else:
+            print("Descrição já estava em dia")
+        return
 
     print(f"Versão:  {a.versao}  (campo {CAMPO}: {'já existe' if tem_valor else 'criar'})")
     print(f"Entram ({len(entram)}):")
@@ -596,7 +632,7 @@ def main():
         print(f"  fora: {i}  {' + '.join(origem[i])}  [mantém {campo(por_id[i], CAMPO)}]  {por_id[i]['summary'][:80]}")
     sem = [i for i in fora if i not in so_fora and i not in mantidos]
     print(f"Ficam fora, sem commit nem PR em projeto com ambiente de teste ({len(sem)}): {' '.join(sem) or '-'}")
-    print(f"Serviços na versão: {', '.join(servicos) or 'nenhum'}")
+    print(f"Serviços na versão: {', '.join(rot for rot, _ in servicos) or 'nenhum'}")
     print("Candidatos a tag (todo serviço com ramo de teste):")
     for s, c in sorted(candidatos.items()):
         if not c["n"]:
@@ -604,7 +640,8 @@ def main():
         situacao = "fora (SEM_SERVICO)" if s in sem_servico else conf.get(s, ("a confirmar",))[0]
         avisos = f"  AVISO: {'; '.join(c['avisos'])}" if c["avisos"] else ""
         montar = f"  (montar com ALPHA={c['ramo']})" if s in RAMO_DA_VERSAO else ""
-        print(f"  {s} [{situacao}]: {c['n']} commit(s) em {c['ramo']} desde {c['base'] or '-'}{avisos}{montar}")
+        fora = f" ({c['fora_do_ramo']})" if c["fora_do_ramo"] else ""
+        print(f"  {s} [{situacao}]: {c['n']} commit(s) em {c['ramo']} desde {c['base'] or '-'}{fora}{avisos}{montar}")
     parados = [s for s, c in sorted(candidatos.items()) if not c["n"]]
     print(f"  sem commit desde a última versão: {', '.join(parados) or '-'}")
     if existente:

@@ -152,8 +152,16 @@ a cada rodada. Serviço que não sobe na App (ndesk, whatsapp-extension) fica se
 versão nova. A App sai com a imagem do crm que está no insider hoje: a principal anterior
 com o hotfix mais recente já criado. A linha App do crm é sempre do script: toda rodada
 (preparo, montagem ou só o YouTrack) a refaz com o hotfix mais novo, mesmo já preenchida.
-O Vue sai como `Imagem do serviço Vue`, igual aos outros; a linha antiga `Vue: a definir`
-some. As outras linhas preenchidas à mão nunca são sobrescritas.
+A linha Insider do crm e a de cada serviço levam o hotfix mais novo da versão, depois que ela
+foi montada. Serviço que não recebeu a tag da versão sai da Insider.
+O Vue sai como `Imagem do serviço Vue`, igual aos outros. A linha antiga `Vue: ...` some
+da seção em que o script escreve a imagem do Vue. As outras linhas preenchidas à mão nunca
+são sobrescritas.
+
+**Base de um serviço com a última versão fora do ramo.** O Vue montava versões em branches
+próprias (`h26.4.012.4`), fora da alpha. Quando a última principal do serviço não está no ramo
+de teste, a contagem parte dela, e o plano mostra `(vX fora de origin/alpha)` como informação.
+Isso não é AVISO e não desmarca o serviço.
 
 ## Versão principal
 
@@ -166,8 +174,8 @@ some. As outras linhas preenchidas à mão nunca são sobrescritas.
 3. Em seguida, o script refaz a varredura do preparo no YouTrack com `--montagem`:
    - põe na versão os tickets que ficaram aptos durante a semana;
    - refaz a linha App do ticket de versão com a versão que está no insider (a mais
-     recente da principal anterior, com hotfix). Hotfix criado depois: rode só o YouTrack
-     (abaixo) e a App acompanha.
+     recente da principal anterior, com hotfix). Hotfix criado depois atualiza o ticket
+     sozinho (ver Hotfix).
 
    Se sair `A CONFIRMAR` (saída 5), a tag já subiu. Resolva como no preparo e rode só o YouTrack:
    `REPO=<clone> python3 scripts/preparar.py --versao <versão> --montagem`.
@@ -181,8 +189,7 @@ some. As outras linhas preenchidas à mão nunca são sobrescritas.
    desde a última versão (os "Candidatos a tag") e **para com saída 5 antes de criar qualquer
    coisa** até receber `SERVICOS="slug1 slug2"` (ou `SERVICOS=nenhum`). Leve a lista a quem
    acionou, como escolha múltipla (marcados por padrão os que têm commit e não têm AVISO),
-   explicando cada AVISO em uma linha: tag de versão fora do ramo ou tag desta versão que já
-   existe. Rode de novo com os escolhidos: o script monta a principal e, em seguida, cria a tag
+   explicando cada AVISO em uma linha: tag desta versão que já existe. Rode de novo com os escolhidos: o script monta a principal e, em seguida, cria a tag
    do CRM em cada serviço escolhido, dá push (a tag dispara a build) e promove o insider dele.
    Os que ficarem fora entram em `SEM_SERVICO` sozinhos, e a Insider do ticket de versão não os
    lista. `montar.sh principal --plano` mostra a lista sem exigir resposta. Nunca dê a
@@ -228,9 +235,16 @@ Quando o pedido inclui um serviço (ex.: "gera a versão no crm e no sparknectar
 4. `montar.sh hotfix ...` cria, num worktree em `.claude/worktrees/hotfix/<versão>`,
    a branch, os cherry-picks (`-x`, na ordem da alpha) e a tag, e dá push na branch e
    na tag. O hotfix não mexe no pom. Nada muda no checkout principal.
+   Em seguida, refaz as imagens do ticket de versão aberto: o que está na alpha do pom do
+   nectarcrm, um clone irmão quando o hotfix é de serviço (`CRM=<clone>` muda o caminho).
+   Ele só muda a descrição, com `preparar.py --versao <versão> --ticket`, e nunca o campo
+   Versão dos tickets. Para rodar à mão, use o mesmo comando. `SEM_YOUTRACK=1` pula esse passo.
 5. **Conflito (saída 3):** o script desfaz tudo e lista os arquivos e os commits da
    alpha que mexem neles e a base não tem. Leve isso à pessoa: incluir a dependência
-   ou desistir do commit é decisão dela. Não resolva conflito na mão.
+   ou desistir do commit é decisão dela. Não resolva conflito na mão sem ela escolher.
+   Quando o conflito vem só de formatação (Prettier reformatou o arquivo inteiro), ofereça
+   também reaplicar à mão só a mudança real sobre a base. Depois rode os testes da área e o
+   build antes do push.
 6. Depois, compile no worktree (`JAVA_HOME=$(/usr/libexec/java_home -v 23)
    ./mvnw -q -o compile` em `br.com.colmeia.crm`) e reporte o resultado.
 

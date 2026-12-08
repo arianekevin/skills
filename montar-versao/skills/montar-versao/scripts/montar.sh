@@ -28,6 +28,7 @@ set -euo pipefail
 
 REPO=${REPO:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}
 ALPHA=${ALPHA:-origin/alpha}
+ALPHA_CRM=${ALPHA_CRM:-origin/alpha}
 POM=${POM:-br.com.colmeia.crm/pom.xml}
 ARTIFACT=${ARTIFACT:-nectar-crm}
 RE_VERSAO='^v[0-9]{2}\.[1-4]\.[0-9]{3}(\.[0-9]+)?$'
@@ -312,6 +313,14 @@ hotfix)
 
   git push -q origin "refs/heads/$branch" "refs/tags/$nova"
   echo "Pronto: branch $branch e tag $nova no origin (worktree $wt)"
+  if [ -z "${SEM_YOUTRACK:-}" ]; then
+    crm=${CRM:-$REPO}
+    [ -f "$crm/$POM" ] || crm=$(dirname "$REPO")/nectarcrm
+    versao_ticket=v$(git -C "$crm" show "$ALPHA_CRM:$POM" | perl -0ne "print \$1 if m{<artifactId>$ARTIFACT</artifactId>\s*<version>([^<]+)}")
+    echo
+    REPO="$crm" python3 "$AQUI/preparar.py" --versao "$versao_ticket" --ticket \
+      || echo "AVISO: ticket de versão não atualizado; rode REPO=$crm python3 $AQUI/preparar.py --versao $versao_ticket --ticket" >&2
+  fi
   ;;
 
 servico)
