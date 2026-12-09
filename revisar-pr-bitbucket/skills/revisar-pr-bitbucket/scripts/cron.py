@@ -704,8 +704,16 @@ def main():
         to_validator = HANDOFF and not fresh and verdict.exists() and verdict.stat().st_mtime >= started  # passou
         if pr in manual and not to_validator:
             shutil.rmtree(PROVEN / pr, ignore_errors=True)  # sem o aval do revisor, a prova guardada não serve mais
+        stray = False
+        if fresh and pr not in after and pr not in forced:
+            st, info = bitbucket.call("GET", f"{base}/{pr}", params={"fields": "state,source.commit.hash"})
+            stray = st == 200 and info["state"] == "OPEN" and info["source"]["commit"]["hash"][:12] == str(before[pr])[:12]
+            if stray:
+                bitbucket.call("DELETE", f"{base}/{pr}/approve")
+                bitbucket.forget(f"{base}/{pr}")
+                log(f"#{pr}: a revisão aprovou e também achou problema no mesmo commit; tirei a aprovação e os achados seguem")
         # PR forçado pode nunca ter estado no REVISAR (a aprovação de outro usuário continua lá): o veredito vale assim mesmo
-        if after.get(pr) != before[pr] and not ((fresh or to_validator) and pr in forced and pr not in after):  # saiu do REVISAR, ou recebeu commit durante a rodada
+        if not stray and after.get(pr) != before[pr] and not ((fresh or to_validator) and pr in forced and pr not in after):  # saiu do REVISAR, ou recebeu commit durante a rodada
             done += pr not in after
             state.pop(pr, None)
             if pr in back and pr not in after:
