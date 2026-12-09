@@ -156,7 +156,8 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
 
 **Sobra da versão anterior.** Entra também, de qualquer projeto e estado:
 - todo ticket com a versão principal anterior no campo Versão (`vYY.T.NNN` ou
-  `vueYY.T.NNN`) que **não** está Aprovado;
+  `vueYY.T.NNN`) que **não** está Aprovado nem encerrado (Finalizado, Cancelado ou Done
+  ficam na versão em que estão);
 - o Aprovado dela que foi aprovado **depois do corte**: a data do último commit da tag
   anterior. O que está na tag subiu com ela.
 

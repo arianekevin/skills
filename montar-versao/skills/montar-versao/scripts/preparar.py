@@ -35,6 +35,7 @@ PROJETOS = ("WEB", "IN")
 ESTADO = "Apto para teste"
 # Também entra ticket já aprovado com commit na versão: o código dele sobe nela de qualquer jeito.
 ESTADOS_ENTRAM = (ESTADO, "Aprovado")
+ESTADOS_ENCERRADOS = ("Finalizado", "Cancelado", "Done")
 CAMPO = "Versão"
 PID = {"Type": "Rotina", "Projeto": "Release e CI/CD", "Priority": "1 - Urgente"}
 OUTROS_LIMITE = int(os.environ.get("OUTROS_LIMITE", "8"))  # itens num ticket que junta seções
@@ -507,6 +508,8 @@ def sobras_da_anterior(bundle, anterior, corte):
                                "fields": "idReadable,summary,description,customFields(name,value(name)),comments(text)",
                                "$top": 1000}):
             estado = campo(i, "State")
+            if estado in ESTADOS_ENCERRADOS:
+                continue
             if estado != "Aprovado":
                 sobras[i["idReadable"]] = (i, f"sobra da {v} ({estado})")
                 continue
@@ -719,7 +722,7 @@ def main():
     print(f"Versão:  {a.versao}  (campo {CAMPO}: {'já existe' if tem_valor else 'criar'})")
     print(f"Subida:  {nome_do_dia(subida)} {subida:%d/%m}" + ("" if com_app else " (só insider, sem App)"))
     if corte:
-        print(f"Sobra da {anterior}: tudo que não está Aprovado + Aprovado depois de {corte[0]:%d/%m %H:%M} ({corte[1]})")
+        print(f"Sobra da {anterior}: tudo que não está Aprovado nem encerrado + Aprovado depois de {corte[0]:%d/%m %H:%M} ({corte[1]})")
     print(f"Entram ({len(entram)}):")
     for i in entram:
         atual = campo(por_id[i], CAMPO)
