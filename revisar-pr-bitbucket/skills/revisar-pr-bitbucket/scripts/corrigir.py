@@ -124,6 +124,30 @@ def author(pr, branch):
             "repetir caminho descartado; não é evidência — o que vale é o código.")
 
 
+class BranchAndou(Exception):
+    pass
+
+
+def conferir(work, branch, head):
+    git("fetch", "origin", "--prune", "-q")
+    if not work.is_dir() or git("rev-parse", "--short=12", f"origin/{branch}")[1] != head:
+        raise BranchAndou()
+
+
+MARCADOR = "^<<<<<<<( |$)"
+
+
+def marcadores(tree, dest):
+    check = subprocess.run(["git", "diff", "--check", "HEAD"], cwd=tree, capture_output=True, text=True).stdout
+    found = {line.split(":")[0] for line in check.splitlines() if "conflict marker" in line}
+    rc, out = git("grep", "-l", "-E", MARCADOR, cwd=tree)
+    if rc == 0:
+        found |= set(out.splitlines())
+    rc, out = git("grep", "-l", "-E", MARCADOR, f"origin/{dest}", cwd=tree)
+    already = {line.split(":", 1)[1] for line in out.splitlines()} if rc == 0 else set()
+    return sorted(found - already)
+
+
 class LimiteDeUso(Exception):
     """A conta bateu o limite de uso: a sessão não fez nada, e a correção para sem publicar nem contar volta."""
 
@@ -143,6 +167,8 @@ def session(cmd, prompt, cwd, env, out):
 
 def suite(tree, out):
     """Roda a suíte completa na cópia. Devolve o conjunto dos testes que falharam, ou None se não rodou."""
+    if not pathlib.Path(out).parent.is_dir():
+        raise BranchAndou()
     with open(out, "w") as err:
         try:
             r = subprocess.run(SUITE, shell=True, cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -208,8 +234,10 @@ def baseline(ref, logs):
     if cache.exists():
         return set(cache.read_text().split())
     path = scratch(cache.stem, ref)
-    found = suite(path, logs / f"{cache.stem}.log") if path else None
-    git("worktree", "remove", "--force", str(TREES / cache.stem))
+    try:
+        found = suite(path, logs / f"{cache.stem}.log") if path else None
+    finally:
+        git("worktree", "remove", "--force", str(TREES / cache.stem))
     if found is not None:
         cache.write_text("\n".join(sorted(found)))
     return found
@@ -361,6 +389,7 @@ def correct(base, pr, dry, only_resolved=False):
                                         f"{dest}."}.get(merged, ""))
     verdict, fresh = None, False  # fresh: o achados.md é texto do revisor, já discutido com o corretor
     for v in range(1, VOLTAS + 1):
+        conferir(work, branch, head)
         stamp = f"{datetime.datetime.now():%Y%m%d-%H%M}"
         hist = work / "voltas" / str(v)
         hist.mkdir(parents=True, exist_ok=True)
@@ -392,7 +421,21 @@ def correct(base, pr, dry, only_resolved=False):
         log(f"#{pr}: volta {v}, {verdict['estado']}: {str(verdict.get('motivo', ''))[:160]}")
         if verdict["estado"] not in ("aprovado", "parcial"):
             continue
-        broke, where = broken(pr, tree, branch, dest, hist, merged) if SUITE and git("status", "--porcelain", cwd=tree)[1] else ([], "")
+        measured = bool(SUITE and git("status", "--porcelain", cwd=tree)[1])
+        if measured:
+            conferir(work, branch, head)
+            left = marcadores(tree, dest)
+            if left:
+                log(f"#{pr}: volta {v}, marcador de conflito em {', '.join(left)[:160]}; sem suíte, volta para o dev")
+                title, rest = body(work, pr)
+                (work / "achados.md").write_text(
+                    title + "\n\n❌ **Conflito sem resolver.** Ainda há marcadores de conflito (`<<<<<<<`) nestes arquivos, e "
+                    "com eles o código não compila:\n" + "\n".join(f"- `{x}`" for x in left)
+                    + f"\n\nEscolher o que fica de cada lado é decisão sua: traga a `{dest}` para a branch, resolva o conflito "
+                    "e suba de novo.\n" + (f"\n{rest}\n" if rest else ""))
+                verdict, fresh = None, True
+                break
+        broke, where = broken(pr, tree, branch, dest, hist, merged) if measured else ([], "")
         if broke is None:
             log(f"#{pr}: volta {v}, suíte sem comparação ({where}): a base não rodou")
         elif where:
@@ -431,6 +474,7 @@ def publish(pr, branch, head, tree, work, verdict, dry, fresh, quiet=False, unre
     state = verdict["estado"] if verdict and verdict["estado"] in ("aprovado", "parcial") else "sem acordo"
     if only_resolved and state != "aprovado":
         return log(f"#{pr}: {state}, não resolveu — nada publicado, o PR fica como estava")
+    conferir(work, branch, head)
     changed = bool(git("status", "--porcelain", cwd=tree)[1]) and state != "sem acordo"
     title, rest = body(work, pr)
     fixed = [str(x).strip() for x in (verdict or {}).get("corrigido", []) if str(x).strip()]
@@ -491,10 +535,7 @@ def publish(pr, branch, head, tree, work, verdict, dry, fresh, quiet=False, unre
         return
 
     if commit:
-        git("fetch", "origin", "--prune", "-q")
-        if git("rev-parse", "--short=12", f"origin/{branch}")[1] != head:
-            log(f"#{pr}: a branch andou durante a correção; nada publicado, volta para a triagem")
-            return
+        conferir(work, branch, head)
         # branch refeita em cima do destino: força, mas só se ela ainda está onde o corretor leu
         lease = [f"--force-with-lease=refs/heads/{branch}:{git('rev-parse', head, cwd=tree)[1]}"] if merged else []
         if FIXER_TOKEN:  # o token vem do ambiente pelo helper, não entra na linha de comando
@@ -596,6 +637,11 @@ def main():
         except LimiteDeUso as e:  # o PR fica na fila como estava; a cópia da branch sai
             git("worktree", "remove", "--force", str(TREES / f"pr-{pr}"))
             return passos.pausar(str(e), log)
+        except BranchAndou:
+            log(f"#{pr}: a branch andou durante a correção; nada publicado, volta para a triagem")
+            git("worktree", "remove", "--force", str(TREES / f"pr-{pr}"))
+            if (WORK / pr / "voltas").is_dir():
+                archive(WORK / pr, pr)
         todo = [] if a.pr or a.reabrir else [p for p in queue() if p not in seen]
 
 
