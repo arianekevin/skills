@@ -154,16 +154,16 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    título. Se o agrupamento mudou, o ticket com título que não existe mais sai como
    `SOBROU`: leve isso a quem acionou.
 
-**Sobra da versão anterior.** Entra também, de qualquer projeto e estado:
-- todo ticket com a versão principal anterior no campo Versão (`vYY.T.NNN` ou
-  `vueYY.T.NNN`) que **não** está Aprovado nem encerrado (Finalizado, Cancelado ou Done
-  ficam na versão em que estão);
-- o Aprovado dela que foi aprovado **depois do corte**: a data do último commit da tag
-  anterior. O que está na tag subiu com ela.
+**Sobra da versão anterior.** Entra também, de qualquer projeto e estado, todo ticket com a
+versão principal anterior no campo Versão (`vYY.T.NNN` ou `vueYY.T.NNN`) que **não** está
+Aprovado nem encerrado (Finalizado, Cancelado ou Done).
+
+O Aprovado da anterior só muda de versão pelo commit: se tem commit no ramo que a tag
+anterior não tem, entra como qualquer ticket com commit. A data da aprovação não conta: o
+QA aprova depois da tag, testando no insider, e o código já subiu com ela.
 
 Esses tickets trocam a versão anterior pela nova sem A CONFIRMAR, mesmo os da linha `vue…`.
-O plano mostra o corte usado e o motivo de cada um ("sobra da … (estado)", "aprovado depois
-da … (DD/MM HH:MM)").
+O plano mostra o motivo de cada um ("sobra da … (estado)").
 
 **Quais tickets entram.** WEB e IN em "Apto para teste" ou "Aprovado" com commit no ramo de teste do
 projeto que a última versão dele não tem, ou com PR aberto para esse ramo. O ramo de teste

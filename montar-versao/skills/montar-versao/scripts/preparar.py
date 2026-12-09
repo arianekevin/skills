@@ -485,21 +485,7 @@ def versoes_preparadas(bundle, depois_de):
                   key=chave)
 
 
-def corte_da_versao(repo, tag):
-    data = git(repo, "log", "-1", "--format=%cI", f"refs/tags/{tag}^{{commit}}").strip()
-    return datetime.datetime.fromisoformat(data), f"último commit da {tag}"
-
-
-def aprovado_em(issue_id):
-    atividades = yt(f"issues/{issue_id}/activities", {"categories": "CustomFieldCategory",
-                                                      "fields": "timestamp,field(name),added(name)", "$top": 500})
-    vezes = [a["timestamp"] for a in atividades
-             if (a.get("field") or {}).get("name") == "State"
-             and any((x or {}).get("name") == "Aprovado" for x in (a.get("added") or []))]
-    return datetime.datetime.fromtimestamp(max(vezes) / 1000).astimezone() if vezes else None
-
-
-def sobras_da_anterior(bundle, anterior, corte):
+def sobras_da_anterior(bundle, anterior):
     existentes = set(valores_da_versao(bundle))
     valores = [v for v in (anterior, "vue" + anterior[1:]) if v in existentes]
     sobras = {}
@@ -508,14 +494,9 @@ def sobras_da_anterior(bundle, anterior, corte):
                                "fields": "idReadable,summary,description,customFields(name,value(name)),comments(text)",
                                "$top": 1000}):
             estado = campo(i, "State")
-            if estado in ESTADOS_ENCERRADOS:
+            if estado == "Aprovado" or estado in ESTADOS_ENCERRADOS:
                 continue
-            if estado != "Aprovado":
-                sobras[i["idReadable"]] = (i, f"sobra da {v} ({estado})")
-                continue
-            quando = aprovado_em(i["idReadable"])
-            if quando and quando > corte:
-                sobras[i["idReadable"]] = (i, f"aprovado depois da {v} ({quando:%d/%m %H:%M})")
+            sobras[i["idReadable"]] = (i, f"sobra da {v} ({estado})")
     return sobras
 
 
@@ -572,10 +553,9 @@ def main():
                           "$top": 500})
     por_id = {i["idReadable"]: i for i in aptos}
     anterior = ultima_principal(crm, antes_de=a.versao)
-    sobras, corte = {}, None
+    sobras = {}
     if not so_git and anterior:
-        corte = corte_da_versao(crm, anterior)
-        sobras = sobras_da_anterior(bundle_da_versao(), anterior, corte[0])
+        sobras = sobras_da_anterior(bundle_da_versao(), anterior)
         for i, (issue, _) in sobras.items():
             por_id.setdefault(i, issue)
     citados = {}  # slug -> ids que citam o repo no texto
@@ -721,8 +701,8 @@ def main():
 
     print(f"Versão:  {a.versao}  (campo {CAMPO}: {'já existe' if tem_valor else 'criar'})")
     print(f"Subida:  {nome_do_dia(subida)} {subida:%d/%m}" + ("" if com_app else " (só insider, sem App)"))
-    if corte:
-        print(f"Sobra da {anterior}: tudo que não está Aprovado nem encerrado + Aprovado depois de {corte[0]:%d/%m %H:%M} ({corte[1]})")
+    if anterior and not so_git:
+        print(f"Sobra da {anterior}: tudo que não está Aprovado nem encerrado")
     print(f"Entram ({len(entram)}):")
     for i in entram:
         atual = campo(por_id[i], CAMPO)
