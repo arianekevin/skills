@@ -1,6 +1,6 @@
 ---
 name: montar-versao
-description: Prepara e monta versão do nectarcrm — o preparo da próxima versão de bugfix (bump do pom na alpha, versão no campo Versão do YouTrack, tickets aptos do backend nela e ticket de versão para o Hugo), a versão principal (tag na alpha, vYY.T.NNN) ou hotfix (vYY.T.NNN.H), que parte da versão ou hotfix mais recente e leva só os commits escolhidos, não a alpha inteira. Dá push na tag (e na branch do hotfix; na principal, também no bump na alpha). Use quando pedirem "prepara a próxima bugfix", "prepara a próxima versão", "abre a versão da semana", "monta a versão", "fecha a versão", "gera a tag", "monta um hotfix", "hotfix com o WEB-1234", "leva esse fix pra produção sem a alpha".
+description: Prepara e monta versão do nectarcrm (insider toda segunda e quarta; app só na segunda) — começa sempre vendo se a próxima versão já está no YouTrack (então tagueia com esse número) ou não (então prepara); o preparo da próxima versão de bugfix (bump do pom na alpha, versão no campo Versão do YouTrack, tickets aptos do backend nela e ticket de versão para o Hugo), a versão principal (tag na alpha, vYY.T.NNN) ou hotfix (vYY.T.NNN.H), que parte da versão ou hotfix mais recente e leva só os commits escolhidos, não a alpha inteira. Dá push na tag (e na branch do hotfix; na principal, também no bump na alpha). Use quando pedirem "monta a versão pra insider", "prepara a próxima bugfix", "prepara a próxima versão", "abre a versão da semana", "monta a versão", "fecha a versão", "gera a tag", "monta um hotfix", "hotfix com o WEB-1234", "leva esse fix pra produção sem a alpha".
 ---
 
 # Preparar e montar versão, e hotfix (nectarcrm)
@@ -20,16 +20,54 @@ repositório: invocar esta skill é o pedido para dar push **na tag** (e na bran
 hotfix) que ela montar, e no commit de bump da principal na alpha — em mais nada.
 
 ```
+montar.sh montar    [--plano]                          # decide: preparar ou principal
 montar.sh preparar  [--plano]                          # próxima principal: bump + YouTrack
 montar.sh principal [--plano]                          # sempre da ponta da origin/alpha
-montar.sh hotfix    [--plano] [--base vYY.T.NNN] [--numero vYY.T.NNN.H] <commit>...
+montar.sh hotfix    [--plano] [--app | --base vYY.T.NNN] [--numero vYY.T.NNN.H] <commit>...
 montar.sh servico   [--plano] <tag-do-crm>             # no clone do serviço
 ```
 
+## Qual modo: sempre comece por `montar`
+
+"Monta a versão", "prepara a versão", "fecha a versão": a pessoa chama tudo de montar.
+Quem decide o modo é o estado, não a frase. Para versão principal (não hotfix), comece
+sempre por `montar.sh montar --plano`:
+
+1. Acha a última principal `vYY.T.NNN` na alpha (as tags de hotfix ficam fora dela).
+2. Procura no campo Versão do YouTrack um valor `vYY.T.NNN` mais novo que essa tag (os
+   `vue…` não contam).
+   - **Existe** → a versão já foi preparada: `principal`, com **esse** número.
+   - **Não existe** → `preparar` a próxima.
+   - Mais de um valor novo → erro; resolva com quem acionou.
+
+Mostre a decisão e o plano. `preparar` e `principal` continuam chamáveis direto: o preparo
+roda mais de uma vez (A CONFIRMAR, `OUTROS=…`), e essas rodadas voltam a `preparar`. Não
+passe por `montar` de novo, porque o valor já existe e ele iria taguear.
+
+## Dias de subida: segunda e quarta
+
+A versão vai para o insider toda segunda e toda quarta. O dia sai da data em que se pede:
+
+| Pedido em | Subida | Sobe |
+|---|---|---|
+| sexta, sábado, domingo, segunda | segunda | insider + app |
+| terça, quarta | quarta | só insider |
+| quinta | segunda seguinte | insider + app |
+
+- Na segunda, o app recebe a tag mais recente com o hotfix mais novo, ou seja, o que está
+  no insider (a de quarta, ou a da segunda anterior).
+- Na subida de quarta, o ticket de versão sai **sem a seção App** e a master **não** é
+  promovida: o app continua onde estava.
+- O dia da subida é o do título do ticket de versão ("Versão - DD/MM") quando ele já
+  existe, para o preparo e a montagem concordarem. Sem ticket, vale a data de hoje.
+
 ## Numeração
 
-- Principal: `vYY.T.NNN` — YY ano, T trimestre da data de hoje (1–4), NNN sequência
-  de 3 dígitos no trimestre, recomeça em 001. É o que as tags v26.1–v26.4 seguem.
+- Principal: `vYY.T.NNN` — YY ano, T trimestre do **dia da subida** (1–4), NNN sequência
+  de 3 dígitos no trimestre, recomeça em 001. É o que as tags v26.1–v26.4 seguem. Pedido em
+  quinta, 31/12, sobe na segunda, 04/01: `v27.1.001`.
+- Versão já preparada no YouTrack: o número é o dela, não o da data. Preparada em 28/12
+  como `v26.4.015` e tagueada em 05/01, ela sai `v26.4.015`.
 - Hotfix: `vYY.T.NNN.H` — H sequência sobre aquela principal, própria de cada repo; hotfix
   de vários repos no mesmo dia leva a mesma tag em todos (ver Serviço que sobe junto).
 - O script calcula; nunca escolha número à mão.
@@ -38,7 +76,7 @@ montar.sh servico   [--plano] <tag-do-crm>             # no clone do serviço
 
 ## Preparar a próxima versão de bugfix
 
-A versão de bugfix sobe na segunda. O preparo deixa tudo pronto na semana anterior. Invocar
+A versão sobe na segunda ou na quarta (ver Dias de subida). O preparo deixa tudo pronto antes. Invocar
 este modo é o pedido para o push do bump na alpha e para escrever no YouTrack: valor novo no
 campo Versão, o campo Versão dos tickets e o ticket de versão.
 
@@ -63,7 +101,7 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
      (só fast-forward);
    - cria o valor `<versão>` no campo Versão do YouTrack (bundle compartilhado);
    - põe a versão nos tickets que entram;
-   - cria no PID o ticket "Versão - DD/MM" (DD/MM = a segunda mais próxima que não acabou: montando na segunda, é a própria), com Type Rotina,
+   - cria no PID o ticket "Versão - DD/MM" (DD/MM = o dia da subida, ver Dias de subida; na quarta, sem a seção App), com Type Rotina,
      Responsável Hugo Freitas, Projeto "Release e CI/CD", Prioridade Urgente e o campo
      Versão.
 
@@ -115,6 +153,16 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    Versão. O título é "Outros ajustes - <seções>". Rodar de novo atualiza o ticket de mesmo
    título. Se o agrupamento mudou, o ticket com título que não existe mais sai como
    `SOBROU`: leve isso a quem acionou.
+
+**Sobra da versão anterior.** Entra também, de qualquer projeto e estado:
+- todo ticket com a versão principal anterior no campo Versão (`vYY.T.NNN` ou
+  `vueYY.T.NNN`) que **não** está Aprovado;
+- o Aprovado dela que foi aprovado **depois do corte**: a data do último commit da tag
+  anterior. O que está na tag subiu com ela.
+
+Esses tickets trocam a versão anterior pela nova sem A CONFIRMAR, mesmo os da linha `vue…`.
+O plano mostra o corte usado e o motivo de cada um ("sobra da … (estado)", "aprovado depois
+da … (DD/MM HH:MM)").
 
 **Quais tickets entram.** WEB e IN em "Apto para teste" ou "Aprovado" com commit no ramo de teste do
 projeto que a última versão dele não tem, ou com PR aberto para esse ramo. O ramo de teste
@@ -207,7 +255,7 @@ Quando o pedido inclui um serviço (ex.: "gera a versão no crm e no sparknectar
    vai direto na ponta da alpha do serviço, **sem bump**: o bump é só do CRM.
 4. Hotfix de serviço: `REPO=<clone do serviço> montar.sh hotfix ...` (o modo `servico`
    recusa hotfix). Sem bump de pom; a base é a tag da principal que o serviço já tem. O H
-   segue a sequência do próprio repo. O do app vai na principal anterior (`--base`), sem
+   segue a sequência do próprio repo. O do app vai na linha do app (`--app`), sem
    sufixo `-app`.
 5. **Hotfix de mais de um repo no mesmo dia** (ex.: CRM e Vue): todos saem com a mesma tag,
    mesmo que um deles pule números. Rode `--plano` em cada repo, pegue o maior "Nova" e monte
@@ -226,10 +274,13 @@ Quando o pedido inclui um serviço (ex.: "gera a versão no crm e no sparknectar
    Commit que não está na alpha não entra: é preciso passar pela esteira antes.
 2. **Ambiente e base.** Se o pedido não diz para qual ambiente, pergunte antes de
    montar (uma pergunta, com opções): insider, app ou os dois. Insider = linha da
-   principal mais recente; app = linha da principal anterior; os dois = um hotfix em
-   cada linha, com os mesmos commits. "Pro insider e app" já diz: são os dois, sem
-   perguntar. Principal mais recente: a versão mais recente de todas (principal ou
-   hotfix dela). Principal anterior: `--base vYY.T.NNN`.
+   principal mais recente; app = linha da principal em que a master está (`--app`); os
+   dois = um hotfix em cada linha, com os mesmos commits. "Pro insider e app" já diz: são
+   os dois, sem perguntar. Principal mais recente: a versão mais recente de todas
+   (principal ou hotfix dela). Com subida na quarta, o app não é a principal anterior:
+   com a 016 no insider e a 015 da segunda antes dela, o app ainda está na 014. Por isso
+   a linha do app vem da master, que só anda na subida de segunda. `--base vYY.T.NNN`
+   escolhe outra linha à mão.
 3. `montar.sh hotfix --plano ...` e mostre base, número novo, o que aplica e o que
    pula (já está na base, por SHA ou por patch igual).
 4. `montar.sh hotfix ...` cria, num worktree em `.claude/worktrees/hotfix/<versão>`,
@@ -265,7 +316,8 @@ No fim da principal e de cada `servico`, o script promove sozinho (`montar.sh pr
 <tag>` faz o mesmo à parte; `SEM_PROMOVER=1` pula):
 - **insider** vai para a tag nova;
 - **master** vai para a principal anterior, sem hotfix (a mais recente `vYY.T.NNN` antes
-  da nova que o projeto tem).
+  da nova que o projeto tem), **só na subida de segunda**. Na de quarta, ela fica: o app
+  não muda, e a master marca a linha do app.
 
 Só fast-forward, e branch que não existe no origin é pulada. Se não for fast-forward
 (saída 6), a branch fica como está e o script lista os commits que sairiam: leve a

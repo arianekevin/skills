@@ -49,15 +49,27 @@ versoes() { git tag -l 'v*' | grep -E "$RE_VERSAO" | sort -V; }
 existe_tag() { git rev-parse -q --verify "refs/tags/$1" >/dev/null; }
 
 # Período = trimestre da data de hoje (é o que as tags v26.1..v26.4 seguem).
-periodo() { echo "v$(date +%y).$(( ($(date +%-m) - 1) / 3 + 1 ))"; }
+dias_ate_a_subida() {
+  case $(date +%u) in 1|3) echo 0 ;; 2|7) echo 1 ;; 6) echo 2 ;; 5) echo 3 ;; 4) echo 4 ;; esac
+}
+dia_da_subida() { date -d "+$(dias_ate_a_subida) days" +%F; }
+subida_e_quarta() {
+  if [ -z "${SEM_YOUTRACK:-}" ]; then
+    [ "$(REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$1" --subida | cut -f1)" = quarta ]
+  else
+    [ "$(date -d "$(dia_da_subida)" +%u)" = 3 ]
+  fi
+}
+periodo() { local d; d=$(dia_da_subida); echo "v$(date -d "$d" +%y).$(( ($(date -d "$d" +%-m) - 1) / 3 + 1 ))"; }
 
 modo=${1:-}; shift || true
-plano=0; base_pedida=""; numero_pedido=""; args=()
+plano=0; base_pedida=""; numero_pedido=""; linha_app=0; args=()
 while [ $# -gt 0 ]; do
   case $1 in
     --plano) plano=1 ;;
     --base) base_pedida=${2:?--base precisa de uma tag}; shift ;;
     --numero) numero_pedido=${2:?--numero precisa de uma tag}; shift ;;
+    --app) linha_app=1 ;;
     *) args+=("$1") ;;
   esac
   shift
@@ -65,8 +77,23 @@ done
 
 AQUI=$(cd "$(dirname "$0")" && pwd)
 
+ultima_principal_na_alpha() {
+  local t
+  for t in $(versoes | grep -E "$RE_PRINCIPAL" | sort -rV); do
+    git merge-base --is-ancestor "refs/tags/$t" "$ALPHA" && { echo "$t"; return; }
+  done
+}
+
+versao_preparada() {
+  [ -z "${SEM_YOUTRACK:-}" ] || return 0
+  local ultima; ultima=$(ultima_principal_na_alpha)
+  REPO="$REPO" python3 "$AQUI/preparar.py" --versao "${ultima:-v00.1.000}" --preparada
+}
+
 proxima_principal() {
-  local p ultima n
+  local p ultima n preparada
+  preparada=$(versao_preparada) || exit $?
+  if [ -n "$preparada" ]; then echo "$preparada"; return; fi
   p=$(periodo)
   ultima=$(versoes | grep -E "$RE_PRINCIPAL" | grep -F "$p." | tail -1 || true)
   if [ -n "$ultima" ]; then n=$((10#${ultima##*.} + 1)); else n=1; fi
@@ -81,11 +108,15 @@ versao_no_pom() {
 # Master na principal anterior, insider na nova. Sem hotfix: sempre a tag principal.
 # Só fast-forward; branch que não existe no origin é pulada; divergência não força (saída 6).
 promover() {
-  local nova=$1 anterior b alvo atual refs=() divergiu=0
+  local nova=$1 anterior b alvo atual refs=() divergiu=0 ramos="master insider"
+  if subida_e_quarta "$nova"; then
+    ramos="insider"
+    echo; echo "master: subida de quarta (só insider), fica como está"
+  fi
   anterior=$(versoes | grep -E "$RE_PRINCIPAL" | grep -vx "$nova" \
     | while read -r t; do [ "$(printf '%s\n%s\n' "$t" "$nova" | sort -V | head -1)" = "$t" ] && echo "$t"; done | tail -1)
   echo
-  for b in master insider; do
+  for b in $ramos; do
     case $b in master) alvo=$anterior ;; insider) alvo=$nova ;; esac
     if ! atual=$(git rev-parse -q --verify "refs/remotes/origin/$b^{commit}"); then
       echo "$b: não existe no origin, pulada"; continue
@@ -112,6 +143,23 @@ promover() {
 }
 
 case $modo in
+montar)
+  [ ${#args[@]} -eq 0 ] || erro "montar decide sozinho entre preparar e principal; não recebe argumentos"
+  [ -z "${SEM_YOUTRACK:-}" ] || erro "montar precisa do YouTrack para decidir; use preparar ou principal"
+  ultima=$(ultima_principal_na_alpha)
+  preparada=$(versao_preparada) || exit $?
+  echo "Última principal na ${ALPHA#origin/}: ${ultima:-nenhuma}"
+  pl=(); [ $plano = 1 ] && pl=(--plano)
+  if [ -n "$preparada" ]; then
+    echo "No YouTrack: $preparada já preparada → montar a tag"
+    echo
+    exec bash "$0" principal ${pl[@]+"${pl[@]}"}
+  fi
+  echo "No YouTrack: nenhuma versão depois de ${ultima:-nenhuma} → preparar a próxima"
+  echo
+  exec bash "$0" preparar ${pl[@]+"${pl[@]}"}
+  ;;
+
 promover)
   [ ${#args[@]} -eq 1 ] || erro "informe a tag principal (ex.: v26.4.010)"
   grep -qE "$RE_PRINCIPAL" <<<"${args[0]}" || erro "${args[0]} não é principal (hotfix não vai para master/insider)"
@@ -197,7 +245,14 @@ principal)
     case " $escolhidos " in *" $s "*) ;; *) sem="$sem $s" ;; esac
   done <<<"$candidatos"
   [ -z "$sem" ] || export SEM_SERVICO="${SEM_SERVICO:-}$sem"
-  [ $plano = 1 ] && { [ -n "$anterior" ] && echo "Depois: insider → $nova, master → $anterior (fast-forward)"; echo "(plano: nada criado)"; exit 0; }
+  if [ $plano = 1 ]; then
+    if subida_e_quarta "$nova"; then
+      echo "Depois: insider → $nova (fast-forward); master fica (subida de quarta, só insider)"
+    elif [ -n "$anterior" ]; then
+      echo "Depois: insider → $nova, master → $anterior (fast-forward)"
+    fi
+    echo "(plano: nada criado)"; exit 0
+  fi
 
   if [ $ja_tem_bump = 1 ]; then
     git tag "$nova" "$alvo"
@@ -235,6 +290,12 @@ principal)
 hotfix)
   [ ${#args[@]} -gt 0 ] || erro "informe os commits do hotfix"
 
+  if [ $linha_app = 1 ]; then
+    [ -z "$base_pedida" ] || erro "--app e --base não vão juntos"
+    base_pedida=$(git tag --points-at origin/master | grep -E "$RE_PRINCIPAL" | sort -V | tail -1)
+    [ -n "$base_pedida" ] || erro "origin/master não está numa tag principal; passe --base"
+    echo "Linha do app (origin/master): $base_pedida"
+  fi
   if [ -n "$base_pedida" ]; then
     principal=$(echo "$base_pedida" | grep -oE '^v[0-9]{2}\.[1-4]\.[0-9]{3}') || erro "--base inválida: $base_pedida"
     existe_tag "$principal" || erro "versão $principal não existe"
@@ -359,6 +420,9 @@ servico)
 
 *)
   sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+  echo
+  echo "  montar.sh montar [--plano]   versão já no YouTrack depois da última tag da alpha → principal; senão → preparar"
+  echo "  montar.sh hotfix --app ...   base = principal em que a origin/master está (a linha do app)"
   exit 2
   ;;
 esac

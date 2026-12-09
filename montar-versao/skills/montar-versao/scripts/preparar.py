@@ -388,15 +388,41 @@ def campo(issue, nome):
     return None
 
 
-def proxima_segunda(hoje=None):
+QUARTA = 2
+DIAS_ATE_A_SUBIDA = {0: 0, 1: 1, 2: 0, 3: 4, 4: 3, 5: 2, 6: 1}
+
+
+def proxima_subida(hoje=None):
     hoje = hoje or datetime.date.today()
-    return hoje + datetime.timedelta(days=(7 - hoje.weekday()) % 7)
+    return hoje + datetime.timedelta(days=DIAS_ATE_A_SUBIDA[hoje.weekday()])
 
 
-def descricao(versao, servicos, app, app_servicos=(), insider=None):
-    linhas = ["--- App ---", f"Imagem do crm: {app or A_DEFINIR}"]
-    linhas += [f"Imagem do serviço {rot}: {tag}" for rot, tag in app_servicos]
-    linhas += ["", "", "--- Insider ---", f"Imagem do crm: {insider or versao}"]
+def subida_do_titulo(titulo, hoje=None):
+    m = re.search(r"(\d{1,2})/(\d{1,2})\s*$", titulo or "")
+    if not m:
+        return None
+    hoje = hoje or datetime.date.today()
+    dia, mes = int(m.group(1)), int(m.group(2))
+    datas = []
+    for ano in (hoje.year - 1, hoje.year, hoje.year + 1):
+        try:
+            datas.append(datetime.date(ano, mes, dia))
+        except ValueError:
+            pass
+    return min(datas, key=lambda d: abs((d - hoje).days)) if datas else None
+
+
+def nome_do_dia(data):
+    return "quarta" if data.weekday() == QUARTA else "segunda"
+
+
+def descricao(versao, servicos, app, app_servicos=(), insider=None, com_app=True):
+    linhas = []
+    if com_app:
+        linhas += ["--- App ---", f"Imagem do crm: {app or A_DEFINIR}"]
+        linhas += [f"Imagem do serviço {rot}: {tag}" for rot, tag in app_servicos]
+        linhas += ["", ""]
+    linhas += ["--- Insider ---", f"Imagem do crm: {insider or versao}"]
     linhas += [f"Imagem do serviço {rot}: {tag}" for rot, tag in servicos]
     return "\n".join(linhas)
 
@@ -448,6 +474,48 @@ def mesclar(antiga, nova):
     return "\n".join(saida)
 
 
+def valores_da_versao(bundle):
+    return [v["name"] for v in yt(f"admin/customFieldSettings/bundles/version/{bundle}/values",
+                                  {"fields": "name", "$top": 5000})]
+
+
+def versoes_preparadas(bundle, depois_de):
+    return sorted((v for v in valores_da_versao(bundle) if RE_VERSAO.match(v) and chave(v) > chave(depois_de)),
+                  key=chave)
+
+
+def corte_da_versao(repo, tag):
+    data = git(repo, "log", "-1", "--format=%cI", f"refs/tags/{tag}^{{commit}}").strip()
+    return datetime.datetime.fromisoformat(data), f"último commit da {tag}"
+
+
+def aprovado_em(issue_id):
+    atividades = yt(f"issues/{issue_id}/activities", {"categories": "CustomFieldCategory",
+                                                      "fields": "timestamp,field(name),added(name)", "$top": 500})
+    vezes = [a["timestamp"] for a in atividades
+             if (a.get("field") or {}).get("name") == "State"
+             and any((x or {}).get("name") == "Aprovado" for x in (a.get("added") or []))]
+    return datetime.datetime.fromtimestamp(max(vezes) / 1000).astimezone() if vezes else None
+
+
+def sobras_da_anterior(bundle, anterior, corte):
+    existentes = set(valores_da_versao(bundle))
+    valores = [v for v in (anterior, "vue" + anterior[1:]) if v in existentes]
+    sobras = {}
+    for v in valores:
+        for i in yt("issues", {"query": f"{CAMPO}: {v}",
+                               "fields": "idReadable,summary,description,customFields(name,value(name)),comments(text)",
+                               "$top": 1000}):
+            estado = campo(i, "State")
+            if estado != "Aprovado":
+                sobras[i["idReadable"]] = (i, f"sobra da {v} ({estado})")
+                continue
+            quando = aprovado_em(i["idReadable"])
+            if quando and quando > corte:
+                sobras[i["idReadable"]] = (i, f"aprovado depois da {v} ({quando:%d/%m %H:%M})")
+    return sobras
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--versao", required=True)
@@ -465,8 +533,28 @@ def main():
                     help="imprime em JSON os commits da versão sem ticket nela e sai")
     ap.add_argument("--outros", metavar="ARQUIVO",
                     help="JSON com o agrupamento em tickets \"Outros ajustes\" (ver SKILL.md)")
+    ap.add_argument("--preparada", action="store_true",
+                    help="--versao é a última tag principal: imprime a versão do campo Versão depois dela, se houver, e sai")
+    ap.add_argument("--subida", action="store_true",
+                    help="imprime 'segunda|quarta<TAB>DD/MM' da subida da versão (pelo ticket de versão, ou pela data de hoje) e sai")
     a = ap.parse_args()
     RE_VERSAO.match(a.versao) or erro(f"versão inválida: {a.versao} (esperado vYY.T.NNN)")
+
+    if a.preparada:
+        preparadas = versoes_preparadas(bundle_da_versao(), a.versao)
+        if len(preparadas) > 1:
+            erro(f"mais de uma versão depois de {a.versao} no campo {CAMPO}: {' '.join(preparadas)}; resolva à mão")
+        if preparadas:
+            print(preparadas[0])
+        return
+    if a.subida:
+        data = None
+        if valor_existe(bundle_da_versao(), a.versao):
+            for t in yt("issues", {"query": f"project: PID {CAMPO}: {a.versao}", "fields": "summary", "$top": 5}):
+                data = data or subida_do_titulo(t["summary"])
+        data = data or proxima_subida()
+        print(f"{nome_do_dia(data)}\t{data:%d/%m}")
+        return
 
     crm = os.environ.get("REPO") or git(".", "rev-parse", "--show-toplevel").strip()
     crm_slug = slug(crm).split("/")[1]
@@ -480,6 +568,13 @@ def main():
                           "fields": "idReadable,summary,description,customFields(name,value(name)),comments(text)",
                           "$top": 500})
     por_id = {i["idReadable"]: i for i in aptos}
+    anterior = ultima_principal(crm, antes_de=a.versao)
+    sobras, corte = {}, None
+    if not so_git and anterior:
+        corte = corte_da_versao(crm, anterior)
+        sobras = sobras_da_anterior(bundle_da_versao(), anterior, corte[0])
+        for i, (issue, _) in sobras.items():
+            por_id.setdefault(i, issue)
     citados = {}  # slug -> ids que citam o repo no texto
     for i in aptos:
         texto = (i.get("description") or "") + " ".join(c.get("text") or "" for c in i.get("comments", []))
@@ -559,11 +654,13 @@ def main():
         for i, onde in ids.items():
             alvo = origem if situacao in ("entra", "a confirmar") else so_fora
             alvo.setdefault(i, []).append(f"{s} ({'; '.join(onde)})" + ("" if situacao == "entra" else f" [{situacao}]"))
+    for i, (_, motivo) in sobras.items():
+        origem.setdefault(i, []).append(motivo)
     entram = sorted(origem, key=lambda i: (i.split("-")[0], int(i.split("-")[1])))
     fora = sorted(set(por_id) - set(entram))
     # Versão de outra linha (Vue, hotfix do Vue...) no campo: trocar apaga a dela; só com confirmação.
     outra_linha = [i for i in entram if campo(por_id[i], CAMPO) and campo(por_id[i], CAMPO) != a.versao
-                   and not RE_BACKEND.match(campo(por_id[i], CAMPO)) and i not in a.trocar]
+                   and not RE_BACKEND.match(campo(por_id[i], CAMPO)) and i not in a.trocar and i not in sobras]
     # Confirmado que fica na outra linha: sai desta versão sem mexer no campo.
     # Aprovado na outra linha já foi testado nela: fica lá, sem perguntar.
     mantidos = [i for i in outra_linha if i in a.manter or campo(por_id[i], "State") != ESTADO]
@@ -582,16 +679,16 @@ def main():
             return
 
     # 2. Ticket de versão.
-    segunda = proxima_segunda()
-    titulo = f"Versão - {segunda:%d/%m}"
     bundle = bundle_da_versao()
     tem_valor = valor_existe(bundle, a.versao)
     # Sem o valor no campo, a busca por ele é recusada pelo YouTrack: não há ticket de versão ainda.
     existente = yt("issues", {"query": f"project: PID {CAMPO}: {a.versao}",
                               "fields": "idReadable,summary,description", "$top": 5}) if tem_valor else []
+    subida = (subida_do_titulo(existente[0]["summary"]) if existente else None) or proxima_subida()
+    titulo = f"Versão - {subida:%d/%m}"
+    com_app = subida.weekday() != QUARTA
     # App = o que está no insider hoje: a principal anterior com o hotfix mais recente criado até
     # agora. A linha é do script (DO_SCRIPT): cada rodada a refaz com o hotfix mais novo.
-    anterior = ultima_principal(crm, antes_de=a.versao)
     app = mais_recente_da(crm, anterior) if anterior else None
     app_servicos = []
     for s in sorted(APP_TAMBEM):
@@ -599,7 +696,7 @@ def main():
         if tag:
             app_servicos.append((conf[s][1], tag))
     insider = mais_recente_da(crm, a.versao) if montada else None
-    desc = descricao(a.versao, servicos, app, app_servicos, insider)
+    desc = descricao(a.versao, servicos, app, app_servicos, insider, com_app)
     if existente:
         desc = mesclar(existente[0].get("description"), desc)
 
@@ -620,6 +717,9 @@ def main():
         return
 
     print(f"Versão:  {a.versao}  (campo {CAMPO}: {'já existe' if tem_valor else 'criar'})")
+    print(f"Subida:  {nome_do_dia(subida)} {subida:%d/%m}" + ("" if com_app else " (só insider, sem App)"))
+    if corte:
+        print(f"Sobra da {anterior}: tudo que não está Aprovado + Aprovado depois de {corte[0]:%d/%m %H:%M} ({corte[1]})")
     print(f"Entram ({len(entram)}):")
     for i in entram:
         atual = campo(por_id[i], CAMPO)
