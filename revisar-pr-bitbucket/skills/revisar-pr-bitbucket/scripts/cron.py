@@ -214,7 +214,7 @@ def validator(pr):
     log(f"#{pr}: validador chamado")
     done = (f"echo \"$(date '+%Y-%m-%d %H:%M') #{pr}: validador terminou: $(grep '#{pr}:' \"$HOME/testador/cron.log\" | tail -1 | cut -c18-200)\""
             f" >> {shlex.quote(str(DIR / 'cron.log'))}")
-    subprocess.Popen(["flock", "/tmp/testador-prova.lock", "bash", "-c",
+    subprocess.Popen([*shlex.split(os.environ.get("REVISOR_VALIDAR_TRAVA", "flock /tmp/testador-prova.lock")), "bash", "-c",
                       f"{cmd} --pr {shlex.quote(pr)} --chamado >> \"$HOME/testador/cron.log\" 2>&1; {done}"],
                      cwd=CLONE, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
                      env={k: v for k, v in os.environ.items() if k != "CORRETOR_BITBUCKET_TOKEN"})

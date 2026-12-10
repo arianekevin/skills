@@ -574,7 +574,7 @@ def publish(pr, branch, head, tree, work, verdict, dry, fresh, quiet=False, unre
         if cmd and passos.pausada():
             log(f"#{pr}: validador não chamado (limite de uso da conta); fica na fila")
         elif cmd:  # o validador prova agora, solto: o corretor segue para o próximo da fila, como a rodada do revisor
-            subprocess.Popen(["flock", "/tmp/testador-prova.lock", "bash", "-c", f"{cmd} --pr {shlex.quote(pr)} --chamado >> \"$HOME/testador/cron.log\" 2>&1"],
+            subprocess.Popen([*shlex.split(os.environ.get("REVISOR_VALIDAR_TRAVA", "flock /tmp/testador-prova.lock")), "bash", "-c", f"{cmd} --pr {shlex.quote(pr)} --chamado >> \"$HOME/testador/cron.log\" 2>&1"],
                              cwd=CLONE, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
                              env={k: v for k, v in os.environ.items() if k != "CORRETOR_BITBUCKET_TOKEN"})
             log(f"#{pr}: validador chamado")
