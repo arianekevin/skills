@@ -43,6 +43,7 @@ RESPONSAVEL = os.environ.get("PREPARAR_RESPONSAVEL", "Hugo_Freitas")
 RESPONSAVEL_OUTROS = os.environ.get("PREPARAR_RESPONSAVEL_OUTROS", "Claude_Bot")
 RE_VERSAO = re.compile(r"^v\d{2}\.[1-4]\.\d{3}$")
 RE_BACKEND = re.compile(r"^v\d{2}\.[1-4]\.\d{3}(\.\d+)?$")  # o que a troca automática pode sobrescrever
+RE_VUE = re.compile(r"^vue\d{2}\.[1-4]\.\d{3}(\.\d+)?$")
 A_DEFINIR = "a definir"
 # Linhas que são sempre do script: a App acompanha o insider de agora (principal anterior com o
 # hotfix mais recente), então é refeita a cada rodada, mesmo já preenchida.
@@ -643,7 +644,8 @@ def main():
     fora = sorted(set(por_id) - set(entram))
     # Versão de outra linha (Vue, hotfix do Vue...) no campo: trocar apaga a dela; só com confirmação.
     outra_linha = [i for i in entram if campo(por_id[i], CAMPO) and campo(por_id[i], CAMPO) != a.versao
-                   and not RE_BACKEND.match(campo(por_id[i], CAMPO)) and i not in a.trocar and i not in sobras]
+                   and not RE_BACKEND.match(campo(por_id[i], CAMPO)) and not RE_VUE.match(campo(por_id[i], CAMPO))
+                   and i not in a.trocar and i not in sobras]
     # Confirmado que fica na outra linha: sai desta versão sem mexer no campo.
     # Aprovado na outra linha já foi testado nela: fica lá, sem perguntar.
     mantidos = [i for i in outra_linha if i in a.manter or campo(por_id[i], "State") != ESTADO]

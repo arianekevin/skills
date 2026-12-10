@@ -1,7 +1,7 @@
 {
   "name": "montar-versao",
   "description": "Prepares and builds NectarCRM releases. One entry point decides: if the next version already exists in the YouTrack Versão field it tags it with that number, otherwise it prepares it (pom bump on alpha, the Versão value, the tickets — ready backend tickets of WEB/IN plus everything left over from the previous version and what was approved after its tag — and the release ticket for infra). Insider ships every Monday and Wednesday; the app only on Monday, so Wednesday releases have no App section and leave master alone. Hotfixes (vYY.Q.NNN.H) cherry-pick only the chosen commits onto the insider line or the app line (where master is). Pushes the tag (and the hotfix branch); the main version bump goes to alpha with the tag. Services released alongside get the CRM tag (no pom bump).",
-  "version": "1.13.2",
+  "version": "1.13.3",
   "author": {
     "name": "arianecasas"
   },

@@ -92,8 +92,8 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    - Projeto com ticket apto que não está em `~/.claude/montar-versao/projetos.conf`:
      pergunte se ele sobe na versão de bugfix de segunda. Registre a resposta no arquivo
      (`<slug> entra <rótulo>` ou `<slug> fora`) e rode o plano de novo.
-   - Ticket que já tem versão de outra linha no campo (ex.: `vue26.4.005`): trocar apaga a
-     dela. Se for trocar, use `TROCAR="IN-1 IN-2" montar.sh preparar`. Se ficar na outra
+   - Ticket que já tem versão de outra linha no campo: trocar apaga a dela. `vue…` não
+     conta como outra linha: troca sozinho, mesmo Aprovado. Se for trocar, use `TROCAR="IN-1 IN-2" montar.sh preparar`. Se ficar na outra
      linha, use `MANTER="IN-1 IN-2" montar.sh preparar`: o ticket sai desta versão e o
      campo não muda. Os dois podem ir juntos, cada ticket em um.
 3. `montar.sh preparar` faz, nesta ordem:
@@ -184,7 +184,9 @@ O nectarcrm sempre entra. Os outros projetos seguem o `projetos.conf`:
 
 O Vue (nectar-reloaded) é serviço como os outros: tag do CRM na ponta da alpha, sem
 branch de versão e sem prefixo `h`. No YouTrack, ticket do Vue vai no mesmo valor `vYY.T.NNN`
-do CRM; valor `vue…` não se cria mais. Os `vue…` antigos ficam como estão.
+do CRM; valor `vue…` não se cria mais. Ticket que entra na versão com `vue…` no campo
+troca para o `vYY.T.NNN` sem A CONFIRMAR, mesmo Aprovado: Vue e CRM saem sempre no
+mesmo número.
 
 **Serviço entra pelo commit, não só pelo ticket.** Clone com commit no ramo de teste que a
 última principal dele não tem entra na versão mesmo sem ticket apto: a versão leva tudo que
