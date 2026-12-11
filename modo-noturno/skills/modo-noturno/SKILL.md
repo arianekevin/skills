@@ -67,6 +67,26 @@ há ninguém para marcar. A pergunta não some: ela é guardada, com as opções
 Doc de pendências ambíguo (`references/identificar-doc.md` mandaria perguntar): à noite não há a
 quem. Crie um doc novo com o assunto da noite e diga no relatório qual era a dúvida.
 
+## Você orquestra, os agentes executam
+
+A noite é longa e o seu contexto não. Todo item vai para um subagente, um por item; você não
+implementa, não lê diff nem log de agente, não roda build no lugar dele. Você despacha, recebe o
+resumo, integra e anota. Assim a sessão principal chega ao fim da noite com contexto pequeno.
+
+- **Agente certo para cada item.** Siga a tabela de modelo por atividade do `CLAUDE.md` do dev, se
+  houver; senão, o mais capaz para desenho, backend e desenho de teste, o mais leve para front com
+  contrato definido, verificar e rodar teste. Item misto (tela + endpoint) vira dois: back primeiro,
+  front depois, em cima do contrato que o back entregou.
+- **Resumo curto, formato fixo.** O prompt de cada agente pede que ele termine só com isto, em até
+  10 linhas: feito (o critério de pronto, atingido ou não), arquivos, testes (passou/falhou, com o
+  comando), decidi sozinha, pergunta congelada (com opções e recomendação), pendente.
+- **Só você escreve no doc de pendências.** A cada resumo que chega, acrescente a linha do item no
+  doc na hora, antes de despachar o próximo. Agente não escreve no doc: em paralelo, um apaga o
+  trecho do outro.
+- **Agente terminou, acabou.** Não reaproveite um agente para outro item; o próximo item ganha um
+  agente novo, com contexto limpo.
+- **Aviso de contexto grande não para a noite.** Siga o trabalho e feche a sessão só no relatório.
+
 ## Itens em paralelo
 
 A noite rende o tamanho da fila, não o de um item. Com dois ou mais itens que não dependem um do
