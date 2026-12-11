@@ -70,6 +70,7 @@ import argparse, datetime, fcntl, json, os, pathlib, re, shlex, shutil, subproce
 
 import bitbucket
 import passos
+import prioridade
 
 HERE = pathlib.Path(__file__).resolve().parent
 CLONE = os.environ.get("REVISOR_CLONE")
@@ -284,12 +285,27 @@ def measure(stage, tree, ref, hist):
             git("worktree", "remove", "--force", str(stage))
 
 
+_pr_tickets = {}
+
+
+def pr_tickets(pr):
+    if pr not in _pr_tickets:
+        try:
+            st, d = bitbucket.call("GET", f"{bitbucket.resolve_repo(None)}/pullrequests/{pr}",
+                                   params={"fields": "title,source.branch.name"})
+            _pr_tickets[pr] = TICKET.findall(d["source"]["branch"]["name"] + " " + (d.get("title") or "")) if st == 200 else []
+        except Exception:
+            _pr_tickets[pr] = []
+    return _pr_tickets[pr]
+
+
 def queue():
-    """PRs na fila: pasta com achados.md e marca.json, do número menor para o maior."""
+    """PRs na fila: pasta com achados.md e marca.json."""
     if not WORK.is_dir():
         return []
-    return sorted((d.name for d in WORK.iterdir() if d.name.isdigit() and (d / "achados.md").exists()
-                   and (d / "marca.json").exists()), key=int)
+    prs = sorted((d.name for d in WORK.iterdir() if d.name.isdigit() and (d / "achados.md").exists()
+                  and (d / "marca.json").exists()), key=int)
+    return sorted(prs, key=lambda pr: prioridade.tickets_rank(pr_tickets(pr)))
 
 
 def reopen(base, pr, d):
