@@ -167,6 +167,19 @@ promover)
   promover "${args[0]}"
   ;;
 
+master)
+  [ ${#args[@]} -eq 1 ] || erro "informe a tag principal em que o app está (ex.: v26.4.013)"
+  grep -qE "$RE_PRINCIPAL" <<<"${args[0]}" || erro "${args[0]} não é principal (a master não vai para hotfix)"
+  existe_tag "${args[0]}" || erro "tag ${args[0]} não existe"
+  atual=$(git rev-parse -q --verify "refs/remotes/origin/master^{commit}") || erro "origin/master não existe"
+  sha=$(git rev-parse "refs/tags/${args[0]}^{commit}")
+  if [ "$atual" = "$sha" ]; then echo "master: já em ${args[0]}"; exit 0; fi
+  git merge-base --is-ancestor "$atual" "$sha" || { echo "DIVERGE: master não é ancestral de ${args[0]}; fica como está" >&2; git log --format='  %h %cs %an: %s' "$sha..$atual" | head -10 >&2; exit 6; }
+  echo "master: $(git describe --tags --abbrev=0 "$atual" 2>/dev/null || git rev-parse --short "$atual") → ${args[0]} (fast-forward)"
+  [ $plano = 1 ] && exit 0
+  git push -q origin "$sha:refs/heads/master" || { echo "ERRO: push da master recusado" >&2; exit 6; }
+  ;;
+
 preparar)
   [ ${#args[@]} -eq 0 ] || erro "o preparo sai sempre da ponta da $ALPHA"
   nova=$(proxima_principal)
@@ -295,6 +308,7 @@ hotfix)
     base_pedida=$(git tag --points-at origin/master | grep -E "$RE_PRINCIPAL" | sort -V | tail -1)
     [ -n "$base_pedida" ] || erro "origin/master não está numa tag principal; passe --base"
     echo "Linha do app (origin/master): $base_pedida"
+    echo "CONFIRA: o app roda mesmo em $base_pedida? Se subiu outra principal fora da segunda, rode antes: montar.sh master <principal>"
   fi
   if [ -n "$base_pedida" ]; then
     principal=$(echo "$base_pedida" | grep -oE '^v[0-9]{2}\.[1-4]\.[0-9]{3}') || erro "--base inválida: $base_pedida"
@@ -375,12 +389,15 @@ hotfix)
   git push -q origin "refs/heads/$branch" "refs/tags/$nova"
   echo "Pronto: branch $branch e tag $nova no origin (worktree $wt)"
   if [ -z "${SEM_YOUTRACK:-}" ]; then
-    crm=${CRM:-$REPO}
-    [ -f "$crm/$POM" ] || crm=$(dirname "$REPO")/nectarcrm
-    versao_ticket=v$(git -C "$crm" show "$ALPHA_CRM:$POM" | perl -0ne "print \$1 if m{<artifactId>$ARTIFACT</artifactId>\s*<version>([^<]+)}")
+    mais_recente=$(versoes | grep -E "$RE_PRINCIPAL" | tail -1)
+    ambiente=insider
+    { [ $linha_app = 1 ] || [ "$principal" != "$mais_recente" ]; } && ambiente=app
+    imagem="Imagem do crm"
+    [ "$(basename "$REPO")" = "$(basename "${CRM:-$(dirname "$REPO")/nectarcrm}")" ] || imagem="Imagem do serviço $(basename "$REPO")"
+    tickets=$(for c in "${args[@]}"; do git log -1 --format=%B "$c"; done | grep -oE '\b[A-Z]+-[0-9]+\b' | sort -u | tr '\n' ' ')
     echo
-    REPO="$crm" python3 "$AQUI/preparar.py" --versao "$versao_ticket" --ticket \
-      || echo "AVISO: ticket de versão não atualizado; rode REPO=$crm python3 $AQUI/preparar.py --versao $versao_ticket --ticket" >&2
+    python3 "$AQUI/ticket_hotfix.py" "$ambiente" "$imagem" "$nova" $tickets \
+      || echo "AVISO: ticket do hotfix não criado; rode python3 $AQUI/ticket_hotfix.py $ambiente '$imagem' $nova $tickets" >&2
   fi
   ;;
 

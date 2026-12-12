@@ -226,8 +226,7 @@ Isso não é AVISO e não desmarca o serviço.
 3. Em seguida, o script refaz a varredura do preparo no YouTrack com `--montagem`:
    - põe na versão os tickets que ficaram aptos durante a semana;
    - refaz a linha App do ticket de versão com a versão que está no insider (a mais
-     recente da principal anterior, com hotfix). Hotfix criado depois atualiza o ticket
-     sozinho (ver Hotfix).
+     recente da principal anterior, com hotfix). Hotfix não mexe neste ticket: tem o PID dele (ver Hotfix).
 
    Se sair `A CONFIRMAR` (saída 5), a tag já subiu. Resolva como no preparo e rode só o YouTrack:
    `REPO=<clone> python3 scripts/preparar.py --versao <versão> --montagem`.
@@ -290,10 +289,11 @@ Quando o pedido inclui um serviço (ex.: "gera a versão no crm e no sparknectar
 4. `montar.sh hotfix ...` cria, num worktree em `.claude/worktrees/hotfix/<versão>`,
    a branch, os cherry-picks (`-x`, na ordem da alpha) e a tag, e dá push na branch e
    na tag. O hotfix não mexe no pom. Nada muda no checkout principal.
-   Em seguida, refaz as imagens do ticket de versão aberto: o que está na alpha do pom do
-   nectarcrm, um clone irmão quando o hotfix é de serviço (`CRM=<clone>` muda o caminho).
-   Ele só muda a descrição, com `preparar.py --versao <versão> --ticket`, e nunca o campo
-   Versão dos tickets. Para rodar à mão, use o mesmo comando. `SEM_YOUTRACK=1` pula esse passo.
+   Em seguida, cria o ticket PID do hotfix ("Hotfix - DD/MM", Rotina, Hugo Freitas, Release e
+   CI/CD, Urgente) com as imagens (App e Insider) e os tickets dos commits. Hotfix de mais
+   de um repo no mesmo dia (CRM e Vue) cai no mesmo ticket do dia. **Nunca altera o ticket de
+   versão "Versão - DD/MM" nem outro ticket antigo, a não ser que a pessoa peça.** Todo
+   pedido de hotfix tem o seu PID. `SEM_YOUTRACK=1` pula esse passo.
 5. **Conflito (saída 3):** o script desfaz tudo e lista os arquivos e os commits da
    alpha que mexem neles e a base não tem. Leve isso à pessoa: incluir a dependência
    ou desistir do commit é decisão dela. Não resolva conflito na mão sem ela escolher.
@@ -315,6 +315,15 @@ deploy não rodar, diga isso em vez de supor falha da skill. Nunca mergeie PR na
 a skill só empurra o bump.
 
 ## Master e insider
+
+**Antes de qualquer pedido de versão ou hotfix, confira a master.** A ponta da `origin/master`
+tem de estar na principal em que o app roda hoje. Veja o que a master marca
+(`git describe --tags --abbrev=0 origin/master`) e compare com o ticket de versão mais
+recente e com o que a pessoa disse. Se o app subiu fora da segunda (ex.: hotfix pedido para
+o app que levou o app para a principal seguinte), a master ficou para trás. Antes de montar,
+rode `montar.sh master <principal>`: fast-forward só da master para essa principal, sem hotfix.
+Na dúvida sobre onde o app está, pergunte. A base do `hotfix --app` sai da master, então
+uma master atrasada monta o hotfix na linha errada.
 
 No fim da principal e de cada `servico`, o script promove sozinho (`montar.sh promover
 <tag>` faz o mesmo à parte; `SEM_PROMOVER=1` pula):
