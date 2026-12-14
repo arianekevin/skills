@@ -1,7 +1,7 @@
 import json, os, urllib.parse, urllib.request
 
 INTERNAL_REQUESTERS = {s.strip() for s in os.environ.get("REVISOR_SOLICITANTES_INTERNOS", "NectarCRM,Time QA").split(",") if s.strip()}
-UNKNOWN = (4, 9, float("inf"))
+UNKNOWN = (5, 9, float("inf"))
 _known = {}
 
 
@@ -21,10 +21,15 @@ def rank_from_fields(fields):
     requesters = fields.get("Solicitante") or []
     requesters = {r.get("name") for r in (requesters if isinstance(requesters, list) else [requesters]) if isinstance(r, dict)}
     client = bool(requesters - INTERNAL_REQUESTERS)
-    if level == 1:
-        group = 0 if client else 1
+    in_version = bool(fields.get("Versão"))
+    if level == 1 and client:
+        group = 0
+    elif in_version:
+        group = 1
+    elif level == 1:
+        group = 2
     else:
-        group = 2 if client else 3
+        group = 3 if client else 4
     deadline = fields.get("PrazoSLA")
     return group, level, deadline if isinstance(deadline, int) else float("inf")
 
