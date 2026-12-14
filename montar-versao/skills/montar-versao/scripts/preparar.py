@@ -517,6 +517,8 @@ def sobras_da_anterior(bundle, anterior):
                                "fields": "idReadable,summary,description,customFields(name,value(name)),comments(text)",
                                "$top": 1000}):
             estado = campo(i, "State")
+            if i["idReadable"].startswith("PID-"):
+                continue
             if estado == "Aprovado" or estado in ESTADOS_ENCERRADOS:
                 continue
             sobras[i["idReadable"]] = (i, f"sobra da {v} ({estado})")

@@ -165,6 +165,7 @@ QA aprova depois da tag, testando no insider, e o código já subiu com ela.
 
 Esses tickets trocam a versão anterior pela nova sem A CONFIRMAR, mesmo os da linha `vue…`.
 O plano mostra o motivo de cada um ("sobra da … (estado)").
+Ticket PID nunca troca de versão: cada versão tem o seu, criado para ela, mesmo aberto.
 
 **Quais tickets entram.** WEB e IN em "Apto para teste" ou "Aprovado" com commit no ramo de teste do
 projeto que a última versão dele não tem, ou com PR aberto para esse ramo. O ramo de teste
