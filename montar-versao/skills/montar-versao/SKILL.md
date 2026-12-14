@@ -272,6 +272,8 @@ O talk é serviço como os outros: tag do CRM (ex.: `v26.4.015`), sem bump. Dife
 - O ramo de teste é `development` (a `main` é produção). Fica em `projetos.conf` como `talk entra Talk`.
 - A tag `v26*` dispara a build de produção do TeamCity (`Talk_TalkApi_DeployTalkApiToProduction`). Tag no talk
   é deploy em produção: só crie quando quem acionou a skill escolheu o talk em `SERVICOS`.
+- O `montar.sh servico` recusa tag no talk fora do dia da subida (segunda e quarta); `FORCAR=1` fura. Hotfix não tem a trava.
+- Tags fora do padrão (`v26.4.8`, `v26.3.01`) contam como `v26.4.008` e `v26.3.001` ao escolher a base e o número; as tags não são renomeadas.
 - A tag vai na ponta da `development` (`REPO=<clone do talk> montar.sh servico <tag-do-crm>`).
 - Depois da tag, abra o PR `development` → `main` pela API do Bitbucket (`POST /repositories/gitcolmeia/talk/pullrequests`,
   título `Merge development into main`, descrição com a versão e os tickets que entram, `close_source_branch: false`)

@@ -45,8 +45,12 @@ if ! saida=$(git fetch origin --tags 2>&1); then
 fi
 git rev-parse -q --verify "$ALPHA^{commit}" >/dev/null || erro "$ALPHA não existe"
 
-versoes() { git tag -l 'v*' | grep -E "$RE_VERSAO" | sort -V; }
-existe_tag() { git rev-parse -q --verify "refs/tags/$1" >/dev/null; }
+RE_SOLTA='^v[0-9]{2}\.[1-4]\.[0-9]{1,3}(\.[0-9]+)?$'
+normalizar() { awk -F. -v OFS=. '{ if (NF >= 3 && $3 ~ /^[0-9]+$/) $3 = sprintf("%03d", $3); print }'; }
+MAPA_TAGS=$(git tag -l 'v*' | grep -E "$RE_SOLTA" | while read -r t; do printf '%s %s\n' "$(normalizar <<<"$t")" "$t"; done)
+tag_real() { local r; r=$(awk -v n="$1" '$1 == n && $2 == n {print $2; exit}' <<<"$MAPA_TAGS"); [ -n "$r" ] || r=$(awk -v n="$1" '$1 == n {print $2; exit}' <<<"$MAPA_TAGS"); echo "${r:-$1}"; }
+versoes() { awk '{print $1}' <<<"$MAPA_TAGS" | sort -uV; }
+existe_tag() { git rev-parse -q --verify "refs/tags/$(tag_real "$1")" >/dev/null; }
 
 # Período = trimestre da data de hoje (é o que as tags v26.1..v26.4 seguem).
 dias_ate_a_subida() {
@@ -80,7 +84,7 @@ AQUI=$(cd "$(dirname "$0")" && pwd)
 ultima_principal_na_alpha() {
   local t
   for t in $(versoes | grep -E "$RE_PRINCIPAL" | sort -rV); do
-    git merge-base --is-ancestor "refs/tags/$t" "$ALPHA" && { echo "$t"; return; }
+    git merge-base --is-ancestor "refs/tags/$(tag_real "$t")" "$ALPHA" && { echo "$t"; return; }
   done
 }
 
@@ -122,7 +126,7 @@ promover() {
       echo "$b: não existe no origin, pulada"; continue
     fi
     [ -n "$alvo" ] || { echo "$b: sem principal anterior a $nova, fica como está"; continue; }
-    local sha; sha=$(git rev-parse "refs/tags/$alvo^{commit}")
+    local sha; sha=$(git rev-parse "refs/tags/$(tag_real "$alvo")^{commit}")
     if [ "$atual" = "$sha" ]; then
       echo "$b: já em $alvo"
     elif git merge-base --is-ancestor "$atual" "$sha"; then
@@ -172,7 +176,7 @@ master)
   grep -qE "$RE_PRINCIPAL" <<<"${args[0]}" || erro "${args[0]} não é principal (a master não vai para hotfix)"
   existe_tag "${args[0]}" || erro "tag ${args[0]} não existe"
   atual=$(git rev-parse -q --verify "refs/remotes/origin/master^{commit}") || erro "origin/master não existe"
-  sha=$(git rev-parse "refs/tags/${args[0]}^{commit}")
+  sha=$(git rev-parse "refs/tags/$(tag_real "${args[0]}")^{commit}")
   if [ "$atual" = "$sha" ]; then echo "master: já em ${args[0]}"; exit 0; fi
   git merge-base --is-ancestor "$atual" "$sha" || { echo "DIVERGE: master não é ancestral de ${args[0]}; fica como está" >&2; git log --format='  %h %cs %an: %s' "$sha..$atual" | head -10 >&2; exit 6; }
   echo "master: $(git describe --tags --abbrev=0 "$atual" 2>/dev/null || git rev-parse --short "$atual") → ${args[0]} (fast-forward)"
@@ -225,9 +229,9 @@ principal)
   echo "Versão principal: $nova"
   echo "Sobre:            $(git log -1 --format='%h %cs %s' "$alvo")"
   if [ -n "$anterior" ]; then
-    git merge-base --is-ancestor "refs/tags/$anterior" "$alvo" \
+    git merge-base --is-ancestor "refs/tags/$(tag_real "$anterior")" "$alvo" \
       || erro "$ALPHA não contém a versão anterior $anterior"
-    echo "Desde $anterior:   $(git rev-list --count "refs/tags/$anterior..$alvo") commits"
+    echo "Desde $anterior:   $(git rev-list --count "refs/tags/$(tag_real "$anterior")..$alvo") commits"
   fi
   versao_pom=${nova#v}
   ja_tem_bump=0
@@ -340,10 +344,10 @@ hotfix)
 
   # Ordem da alpha; separa o que a base já tem (ancestral dela ou mesmo patch).
   aplicar=(); ja_tem=()
-  ordem=$(git rev-list --reverse --topo-order "refs/tags/$base..$ALPHA")
+  ordem=$(git rev-list --reverse --topo-order "refs/tags/$(tag_real "$base")..$ALPHA")
   for sha in $ordem; do
     printf '%s\n' "${pedidos[@]}" | grep -qx "$sha" || continue
-    if git cherry "refs/tags/$base" "$sha" "$sha^" | grep -q '^-'; then
+    if git cherry "refs/tags/$(tag_real "$base")" "$sha" "$sha^" | grep -q '^-'; then
       ja_tem+=("$sha")
     else
       aplicar+=("$sha")
@@ -353,7 +357,7 @@ hotfix)
     grep -qx "$sha" <<<"$ordem" || ja_tem+=("$sha")
   done
 
-  echo "Base:   $base ($(git log -1 --format='%h %cs' "refs/tags/$base"))"
+  echo "Base:   $base ($(git log -1 --format='%h %cs' "refs/tags/$(tag_real "$base")"))"
   echo "Nova:   $nova  (branch $branch)"
   echo "Aplica (${#aplicar[@]}):"
   for sha in ${aplicar[@]+"${aplicar[@]}"}; do echo "  $(git log -1 --format='%h %s' "$sha")"; done
@@ -366,7 +370,7 @@ hotfix)
 
   wt="$REPO/.claude/worktrees/$branch"
   [ -e "$wt" ] && erro "worktree já existe: $wt"
-  git worktree add -q -b "$branch" "$wt" "refs/tags/$base"
+  git worktree add -q -b "$branch" "$wt" "refs/tags/$(tag_real "$base")"
 
   desfaz() { git -C "$wt" cherry-pick --abort 2>/dev/null || true
              git worktree remove --force "$wt"; git branch -q -D "$branch"; }
@@ -377,7 +381,7 @@ hotfix)
       echo "Arquivos:" >&2; sed 's/^/  /' <<<"$arquivos" >&2
       echo "Commits da alpha que mexem nesses arquivos e a base não tem (candidatos a dependência):" >&2
       # shellcheck disable=SC2086
-      git log --format='  %h %cs %s' "refs/tags/$base..$sha^" -- $arquivos >&2 || true
+      git log --format='  %h %cs %s' "refs/tags/$(tag_real "$base")..$sha^" -- $arquivos >&2 || true
       desfaz
       echo "Nada criado." >&2
       exit 3
@@ -407,13 +411,16 @@ servico)
   grep -qE "$RE_VERSAO" <<<"$nova" || erro "tag inválida: $nova"
   grep -qE "$RE_PRINCIPAL" <<<"$nova" || erro "$nova é hotfix; serviço só acompanha a versão principal"
   existe_tag "$nova" && erro "tag $nova já existe"
+  if [ "$ALPHA" = origin/development ] && [ "$(dias_ate_a_subida)" != 0 ] && [ -z "${FORCAR:-}" ]; then
+    erro "tag v26* no $(basename "$REPO") dispara produção: só no dia da subida (segunda ou quarta). FORCAR=1 para furar"
+  fi
   alvo=$(git rev-parse "$ALPHA^{commit}")
 
   # Base: a última versão (principal ou hotfix) que o ramo já contém. Tag de versão posta fora do
   # ramo (ex.: numa feature na master) não trava: vira aviso, e quem acionou decide.
   anterior=""
   for t in $(versoes | sort -rV); do
-    git merge-base --is-ancestor "refs/tags/$t" "$alvo" && { anterior=$t; break; }
+    git merge-base --is-ancestor "refs/tags/$(tag_real "$t")" "$alvo" && { anterior=$t; break; }
   done
   ultima=$(versoes | grep -E "$RE_PRINCIPAL" | tail -1 || true)
   echo "Serviço:          $(basename "$REPO")"
@@ -422,10 +429,10 @@ servico)
   if [ -n "$anterior" ]; then
     [ "$(printf '%s\n%s\n' "$anterior" "$nova" | sort -V | tail -1)" = "$nova" ] \
       || erro "$nova é anterior à última do serviço ($anterior)"
-    echo "Desde $anterior:   $(git rev-list --count "refs/tags/$anterior..$alvo") commits"
+    echo "Desde $anterior:   $(git rev-list --count "refs/tags/$(tag_real "$anterior")..$alvo") commits"
   fi
-  if [ -n "$ultima" ] && [ "$ultima" != "$anterior" ] && ! git merge-base --is-ancestor "refs/tags/$ultima" "$alvo"; then
-    echo "AVISO: $ultima está fora de $ALPHA ($(git log -1 --format='%h %an: %s' "refs/tags/$ultima"))"
+  if [ -n "$ultima" ] && [ "$ultima" != "$anterior" ] && ! git merge-base --is-ancestor "refs/tags/$(tag_real "$ultima")" "$alvo"; then
+    echo "AVISO: $ultima está fora de $ALPHA ($(git log -1 --format='%h %an: %s' "refs/tags/$(tag_real "$ultima")"))"
   fi
   [ $plano = 1 ] && { echo "(plano: nada criado)"; exit 0; }
 

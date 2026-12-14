@@ -43,6 +43,28 @@ RESPONSAVEL = os.environ.get("PREPARAR_RESPONSAVEL", "Hugo_Freitas")
 RESPONSAVEL_OUTROS = os.environ.get("PREPARAR_RESPONSAVEL_OUTROS", "Claude_Bot")
 RE_VERSAO = re.compile(r"^v\d{2}\.[1-4]\.\d{3}$")
 RE_BACKEND = re.compile(r"^v\d{2}\.[1-4]\.\d{3}(\.\d+)?$")  # o que a troca automática pode sobrescrever
+RE_SOLTA = re.compile(r"^v\d{2}\.[1-4]\.\d{1,3}(\.\d+)?$")
+
+
+def normalizar(tag):
+    p = tag.split(".")
+    if len(p) >= 3 and p[2].isdigit():
+        p[2] = p[2].zfill(3)
+    return ".".join(p)
+
+
+def tags_de_versao(repo):
+    mapa = {}
+    for t in git(repo, "tag", "-l", "v*").split():
+        if RE_SOLTA.match(t):
+            n = normalizar(t)
+            if n not in mapa or t == n:
+                mapa[n] = t
+    return mapa
+
+
+def tag_real(repo, tag):
+    return tags_de_versao(repo).get(tag, tag)
 RE_VUE = re.compile(r"^vue\d{2}\.[1-4]\.\d{3}(\.\d+)?$")
 A_DEFINIR = "a definir"
 # Linhas que são sempre do script: a App acompanha o insider de agora (principal anterior com o
@@ -122,7 +144,7 @@ def slug(repo):
 
 def ultima_principal(repo, antes_de=None):
     """Tag de versão principal mais recente do repo (opcionalmente anterior a antes_de)."""
-    tags = [t for t in git(repo, "tag", "-l", "v*").split() if RE_VERSAO.match(t)]
+    tags = [t for t in tags_de_versao(repo) if RE_VERSAO.match(t)]
     tags.sort(key=lambda t: [int(x) for x in t[1:].split(".")])
     if antes_de:
         tags = [t for t in tags if t != antes_de]
@@ -131,17 +153,17 @@ def ultima_principal(repo, antes_de=None):
 
 def contem(repo, tag, ramo):
     """A tag existe e (com ramo) é ancestral dele."""
-    if subprocess.run(["git", "-C", repo, "rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
+    if subprocess.run(["git", "-C", repo, "rev-parse", "-q", "--verify", f"refs/tags/{tag_real(repo, tag)}"],
                       capture_output=True).returncode:
         return False
     return ramo is None or subprocess.run(
-        ["git", "-C", repo, "merge-base", "--is-ancestor", f"refs/tags/{tag}", ramo]).returncode == 0
+        ["git", "-C", repo, "merge-base", "--is-ancestor", f"refs/tags/{tag_real(repo, tag)}", ramo]).returncode == 0
 
 
 def base_no_ramo(repo, ramo, antes_de=None):
     """Última versão (principal ou hotfix) que o ramo já contém. Tag de versão posta fora do ramo
     (ex.: numa feature na master) não serve de base. Sem nenhuma vYY.T.NNN, a tag mais próxima."""
-    tags = [t for t in git(repo, "tag", "-l", "v*").split()
+    tags = [t for t in tags_de_versao(repo)
             if RE_BACKEND.match(t) and not (antes_de and (t == antes_de or t.startswith(antes_de + ".")))]
     tags.sort(key=lambda t: [int(x) for x in t[1:].split(".")], reverse=True)
     for t in tags:
@@ -165,7 +187,7 @@ def base_da_versao(repo, ramo, antes_de=None):
 
 def mais_recente_da(repo, principal):
     """A principal ou o hotfix mais recente dela (vYY.T.NNN.H)."""
-    tags = [t for t in git(repo, "tag", "-l", f"{principal}*").split()
+    tags = [t for t in tags_de_versao(repo)
             if t == principal or re.match(re.escape(principal) + r"\.\d+$", t)]
     tags.sort(key=lambda t: [int(x) for x in t[1:].split(".")])
     return tags[-1] if tags else None
@@ -205,7 +227,7 @@ def ids_em_commits(repo, ramo, base):
     """IDs WEB/IN citados nos commits do ramo de teste que a última versão ainda não tem."""
     ramos = git(repo, "branch", "-r", "--format=%(refname:short)").split()
     if base:
-        excluir = f"refs/tags/{base}"
+        excluir = f"refs/tags/{tag_real(repo, base)}"
     else:
         excluir = next((r for r in ("origin/master", "origin/main") if r in ramos and r != ramo), None)
     log = git(repo, "log", f"{excluir}..{ramo}" if excluir else ramo, "--since=90 days ago", "--format=%B")
@@ -227,7 +249,7 @@ def ids_em_prs(repo_slug):
 
 def commits_da_versao(repo, base, fim):
     """Commits (sem merge e sem bump) de base..fim: [{sha, assunto, corpo, arquivos}]."""
-    saida = git(repo, "log", "--no-merges", f"refs/tags/{base}..{fim}" if base else fim, "--since=90 days ago",
+    saida = git(repo, "log", "--no-merges", f"refs/tags/{tag_real(repo, base)}..{fim}" if base else fim, "--since=90 days ago",
                 "--format=%x1e%h%x1f%s%x1f%b%x1f", "--name-only")
     commits = []
     for bloco in saida.split("\x1e")[1:]:
