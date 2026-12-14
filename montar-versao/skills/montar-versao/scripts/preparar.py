@@ -179,9 +179,9 @@ def buscar(repo):
 
 
 def ramo_de_teste(repo):
-    """alpha se existe; senão homolog (ex.: for-whats). None: o projeto não tem ambiente de teste."""
+    """alpha se existe; senão development (talk); senão homolog (ex.: for-whats). None: sem ambiente de teste."""
     ramos = git(repo, "branch", "-r", "--format=%(refname:short)").split()
-    return next((r for r in ("origin/alpha", "origin/homolog") if r in ramos), None)
+    return next((r for r in ("origin/alpha", "origin/development", "origin/homolog") if r in ramos), None)
 
 
 def clones_locais(pasta):
@@ -213,9 +213,9 @@ def ids_em_commits(repo, ramo, base):
 
 
 def ids_em_prs(repo_slug):
-    """IDs WEB/IN no título ou na branch dos PRs abertos para alpha ou homolog."""
+    """IDs WEB/IN no título ou na branch dos PRs abertos para alpha, development ou homolog."""
     prs = bb(f"{repo_slug}/pullrequests",
-             {"q": 'state="OPEN" AND (destination.branch.name="alpha" OR destination.branch.name="homolog")',
+             {"q": 'state="OPEN" AND (destination.branch.name="alpha" OR destination.branch.name="development" OR destination.branch.name="homolog")',
               "pagelen": 50, "fields": "next,values.id,values.title,values.source.branch.name"})
     achados = {}
     for pr in prs:

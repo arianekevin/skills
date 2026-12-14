@@ -265,6 +265,24 @@ Quando o pedido inclui um serviço (ex.: "gera a versão no crm e no sparknectar
    cada um com `--numero <essa tag>`. Ex.: CRM em `v26.4.013.3` e Vue em `v26.4.013.1` saem os
    dois `v26.4.013.4`. Hotfix de um repo só não olha os outros.
 
+## Talk (tag na development, depois PR para a main)
+
+O talk é serviço como os outros: tag do CRM (ex.: `v26.4.015`), sem bump. Diferenças:
+
+- O ramo de teste é `development` (a `main` é produção). Fica em `projetos.conf` como `talk entra Talk`.
+- A tag `v26*` dispara a build de produção do TeamCity (`Talk_TalkApi_DeployTalkApiToProduction`). Tag no talk
+  é deploy em produção: só crie quando quem acionou a skill escolheu o talk em `SERVICOS`.
+- A tag vai na ponta da `development` (`REPO=<clone do talk> montar.sh servico <tag-do-crm>`).
+- Depois da tag, abra o PR `development` → `main` pela API do Bitbucket (`POST /repositories/gitcolmeia/talk/pullrequests`,
+  título `Merge development into main`, descrição com a versão e os tickets que entram, `close_source_branch: false`)
+  e devolva o link. A `main` recusa push direto (pre-receive); quem mergeia é quem acionou a skill. Não faça o merge.
+- Sem commit na `development` desde a última versão, o talk não é candidato.
+- Hotfix do talk segue a seção Hotfix, no clone do talk: `REPO=<clone do talk> ALPHA=origin/development montar.sh hotfix [--plano] [--base <tag>] <commit>...`.
+  Os commits têm de estar na `development`. O número é o do CRM (`vYY.T.NNN.H`) e a tag `v26*` dispara produção só com
+  os commits escolhidos sobre a base. Sem pom e sem promover insider/master. O commit já está na `development`, então o
+  PR `development` → `main` continua valendo para a `main` alcançar. Tag do talk fora do padrão `vYY.T.NNN` (como
+  `v26.4.8`) não conta como base: confira o "Base" do `--plano` e use `--base` se ele errar.
+
 ## Hotfix
 
 1. **Resolver o que vai.** O pedido costuma vir em ticket (WEB-, IN-, LAT-, DEL-), PR
