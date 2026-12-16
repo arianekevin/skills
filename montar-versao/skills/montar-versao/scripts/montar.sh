@@ -56,15 +56,16 @@ existe_tag() { git rev-parse -q --verify "refs/tags/$(tag_real "$1")" >/dev/null
 dias_ate_a_subida() {
   case $(date +%u) in 1|3) echo 0 ;; 2|7) echo 1 ;; 6) echo 2 ;; 5) echo 3 ;; 4) echo 4 ;; esac
 }
-dia_da_subida() { date -d "+$(dias_ate_a_subida) days" +%F; }
+dia_da_subida() { local n; n=$(dias_ate_a_subida); date -v+"${n}"d +%F 2>/dev/null || date -d "+$n days" +%F; }
+formatar_data() { date -j -f %Y-%m-%d "$1" "+$2" 2>/dev/null || date -d "$1" "+$2"; }
 subida_e_quarta() {
   if [ -z "${SEM_YOUTRACK:-}" ]; then
     [ "$(REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$1" --subida | cut -f1)" = quarta ]
   else
-    [ "$(date -d "$(dia_da_subida)" +%u)" = 3 ]
+    [ "$(formatar_data "$(dia_da_subida)" %u)" = 3 ]
   fi
 }
-periodo() { local d; d=$(dia_da_subida); echo "v$(date -d "$d" +%y).$(( ($(date -d "$d" +%-m) - 1) / 3 + 1 ))"; }
+periodo() { local d; d=$(dia_da_subida); echo "v$(formatar_data "$d" %y).$(( ($(formatar_data "$d" %-m) - 1) / 3 + 1 ))"; }
 
 modo=${1:-}; shift || true
 plano=0; base_pedida=""; numero_pedido=""; linha_app=0; args=()
