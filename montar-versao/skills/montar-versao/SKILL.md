@@ -361,6 +361,7 @@ sairia numa branch de backup. Hotfix não promove.
 ## Erros comuns
 
 - Tag ou branch já existe → alguém montou antes; `git fetch --tags` e releia.
+- `HTTP 429` do Bitbucket → o script espera o `Retry-After` e tenta de novo (até 3 vezes). A lista de PRs abertos fica em cache 10 min em `$TMPDIR/montar-versao-bb`; `BB_CACHE_SEGUNDOS=0` desliga. Evite repetir `--plano` à toa: cada rodada varre os PRs de todos os projetos.
 - `refname ... is ambiguous` → há branch com nome de tag; o script usa `refs/tags/`.
 - Pedido de hotfix com commit que não está na alpha → recuse e explique.
 - `HTTP 400 ... isn't used for the Versão field` → busca pela versão antes de o valor

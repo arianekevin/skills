@@ -27,7 +27,7 @@ $BITBUCKET_ACCESS_TOKEN). Repositórios: $REPO (nectarcrm, padrão: o diretório
 $SERVICOS ("caminho:rótulo ..."; padrão sparknectarbi:BI3 e automation-flow:automation-flow,
 irmãos do nectarcrm). Saída: 0 ok · 2 uso/validação · 4 falha de API · 5 projeto a confirmar (nada gravado).
 """
-import argparse, base64, datetime, json, os, re, subprocess, sys, urllib.error, urllib.parse, urllib.request
+import argparse, base64, datetime, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 YT = os.environ.get("YOUTRACK_URL", "https://nectar.myjetbrains.com/youtrack").rstrip("/")
 BB = "https://api.bitbucket.org/2.0/repositories"
@@ -95,13 +95,19 @@ def http(url, method="GET", body=None, auth=None):
     if body is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(body).encode()
-    req = urllib.request.Request(url, method=method, data=data, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            raw = r.read()
-            return json.loads(raw) if raw else None
-    except urllib.error.HTTPError as e:
-        erro(f"{method} {url.split('?')[0]} → HTTP {e.code}: {e.read()[:300].decode(errors='replace')}", 4)
+    for tentativa in range(4):
+        req = urllib.request.Request(url, method=method, data=data, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                raw = r.read()
+                return json.loads(raw) if raw else None
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and tentativa < 3:
+                espera = min(int(e.headers.get("Retry-After") or 30 * (tentativa + 1)), 180)
+                print(f"429 em {url.split('?')[0]}: esperando {espera}s", file=sys.stderr)
+                time.sleep(espera)
+                continue
+            erro(f"{method} {url.split('?')[0]} → HTTP {e.code}: {e.read()[:300].decode(errors='replace')}", 4)
 
 
 def yt(path, params=None, method="GET", body=None):
@@ -120,11 +126,20 @@ def bb(path, params):
     else:
         erro("credencial do Bitbucket ausente: BITBUCKET_ACCESS_TOKEN, ou BITBUCKET_EMAIL + BITBUCKET_API_TOKEN")
     url = f"{BB}/{path}?{urllib.parse.urlencode(params)}"
+    arquivo = os.path.join(tempfile.gettempdir(), "montar-versao-bb", hashlib.sha1(url.encode()).hexdigest() + ".json")
+    validade = int(os.environ.get("BB_CACHE_SEGUNDOS", "600"))
+    if validade and os.path.exists(arquivo) and time.time() - os.path.getmtime(arquivo) < validade:
+        with open(arquivo) as f:
+            return json.load(f)
     valores = []
     while url:
         r = http(url, auth=auth)
         valores += r.get("values", [])
         url = r.get("next")
+    if validade:
+        os.makedirs(os.path.dirname(arquivo), exist_ok=True)
+        with open(arquivo, "w") as f:
+            json.dump(valores, f)
     return valores
 
 
