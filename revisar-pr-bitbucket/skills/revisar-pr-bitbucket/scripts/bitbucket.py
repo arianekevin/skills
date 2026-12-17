@@ -25,11 +25,6 @@ Credenciais, uma das duas:
     + write:pullrequest:bitbucket. Age como o dono do token.
 Nunca recusa (decline) nem faz merge.
 
-Ticket do PR: com $YOUTRACK_WRITE_TOKEN, $YOUTRACK_URL, $REVISOR_TICKET_PROJETOS (ex.: "LAT") e
-$REVISOR_TICKET_REWORK (ex.: "Needs rework") no ambiente, cada request changes aplicado também vai ao
-ticket desses projetos citado na branch ou no título: comentário com o link do PR e o último comentário
-do PR (o do revisor, postado antes da marca), e o estado vira $REVISOR_TICKET_REWORK, salvo ticket já
-resolvido.
 Só entra na análise PR aberto, fora de draft e sem revisão ativa (request changes ou aprovação): `find`, `info`
 e `list` marcam REVISAR ou PULAR: <motivo>, e `comment`, `request-changes` e `approve` recusam
 o resto. Revisão anterior ao último commit do PR, ou a um comentário de quem não é o revisor,
@@ -40,6 +35,8 @@ Formato do ARQUIVO.md para `comment`: seções `## <rótulo> (#<pr>)`. Seção s
 de PR é ignorada e listada no fim.
 """
 import argparse, base64, datetime, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+
+import porta_tracker
 
 API = "https://api.bitbucket.org/2.0/repositories"
 # marca já calculada de cada PR, para não reler a activity de PR que não mudou
@@ -267,31 +264,34 @@ def changed_files(dest, branch):
     return None if out is None else set(filter(None, out.splitlines()))
 
 
-def youtrack(method, path, body=None):
-    url = os.environ["YOUTRACK_URL"].rstrip("/") + "/api/" + path
-    req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None,
-                                 headers={"Authorization": f"Bearer {os.environ['YOUTRACK_WRITE_TOKEN']}",
-                                          "Accept": "application/json", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        raw = r.read()
-        return json.loads(raw) if raw else None
+def rework_tracker():
+    if os.environ.get("YOUTRACK_WRITE_TOKEN") and not os.environ.get("YOUTRACK_TOKEN_BOT"):
+        os.environ["YOUTRACK_TOKEN_BOT"] = os.environ["YOUTRACK_WRITE_TOKEN"]
+    return porta_tracker.abrir()
 
 
-def earlier_rework_notes(ticket, head):
-    try:
-        me = (youtrack("GET", "users/me?fields=login") or {}).get("login")
-        cs = youtrack("GET", f"issues/{ticket}/comments?fields=id,deleted,text,author(login)&$top=500") or []
-    except Exception:
-        return []
-    return [c["id"] for c in cs if me and not c.get("deleted") and (c.get("author") or {}).get("login") == me
-            and (c.get("text") or "").startswith(head)]
+def rework_one(tracker, t, head, text, target):
+    tracker.conferir_escrita(t)
+    ticket = tracker.exigir_ticket(t)
+    agente = porta_tracker.modulo().eh_comentario_de_agente
+    earlier = [c.id for c in tracker.comentarios(t) if (c.meu or agente(c)) and (c.texto or "").startswith(head)]
+    tracker.comentar(t, text)
+    for cid in earlier:
+        try:
+            tracker.apagar_comentario(t, cid)
+        except Exception as e:
+            print(f"ticket {t}: aviso anterior não apagado ({str(e)[:120]})")
+    if ticket.estado_resolvido or ticket.estado == target:
+        print(f"ticket {t}: comentário (estado mantido: {ticket.estado})")
+        return
+    tracker.mudar(t, estado=target)
+    print(f"ticket {t}: comentário e estado = {target}")
 
 
 def ticket_rework(base, pr):
-    """Request changes aplicado: o ticket do PR recebe o porquê e vai para o estado de retrabalho."""
     target = os.environ.get("REVISOR_TICKET_REWORK")
     projects = {p.strip() for p in os.environ.get("REVISOR_TICKET_PROJETOS", "").split(",") if p.strip()}
-    if not (target and projects and os.environ.get("YOUTRACK_WRITE_TOKEN") and os.environ.get("YOUTRACK_URL")):
+    if not (target and projects):
         return
     st, d = call("GET", f"{base}/{pr}")
     if st != 200:
@@ -300,28 +300,24 @@ def ticket_rework(base, pr):
                   if t.split("-")[0] in projects})
     if not ids:
         return
+    try:
+        tracker = rework_tracker()
+    except Exception as e:
+        print(f"ticket {', '.join(ids)}: PULADO ({str(e)[:200]})")
+        return
     said = [c for c in paginate(f"{base}/{pr}/comments", {"pagelen": 100}) if not c.get("deleted")]
     said = said[-1]["content"]["raw"].strip() if said else ""
     head = f"O PR #{pr} recebeu pedido de mudança na revisão automática:"
     text = f"{head} {d['links']['html']['href']}\n\n" + (said or "(sem comentário no PR)")
     for t in ids:
         try:
-            i = youtrack("GET", f"issues/{t}?fields=customFields(name,$type,value(name,isResolved))")
-            field = next(f for f in i["customFields"] if f["name"] == "State")
-            earlier = earlier_rework_notes(t, head)
-            youtrack("POST", f"issues/{t}/comments?fields=id", {"text": text})
-            for cid in earlier:
-                try:
-                    youtrack("DELETE", f"issues/{t}/comments/{cid}")
-                except Exception as e:
-                    print(f"ticket {t}: aviso anterior não apagado ({str(e)[:120]})")
-            if (field.get("value") or {}).get("isResolved") or (field.get("value") or {}).get("name") == target:
-                print(f"ticket {t}: comentário (estado mantido: {(field.get('value') or {}).get('name')})")
-                continue
-            youtrack("POST", f"issues/{t}?fields=id", {"customFields": [{"name": "State", "$type": field["$type"], "value": {"name": target}}]})
-            print(f"ticket {t}: comentário e State = {target}")
-        except Exception as e:  # o PR já está marcado; o ticket não segura nada
-            print(f"ticket {t}: FALHOU ({str(e)[:160]})")
+            rework_one(tracker, t, head, text, target)
+        except Exception as e:
+            if porta_tracker.eh_recusa(e):
+                porta_tracker.registrar_pulado(t, "retrabalho", e)
+                print(f"ticket {t}: PULADO {type(e).__name__} ({str(e)[:160]})")
+            else:
+                print(f"ticket {t}: FALHOU ({type(e).__name__}: {str(e)[:160]})")
 
 
 def post_state(base, pr, action, isolated=False):

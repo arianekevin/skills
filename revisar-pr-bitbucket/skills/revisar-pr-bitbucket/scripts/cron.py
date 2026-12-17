@@ -19,7 +19,7 @@ linha por PR: {"pr": 123, "commit": "<hash>", "veredito": "aprovado | ajuste", "
 Resultado em $REVISOR_DIR/calibracao/<data>-<plugin>-<modelo>.jsonl e o resumo na saída.
 
 `--varrer [--aplicar]` é a passada diária nos PRs abertos cujo ticket já fechou: todos os tickets do PR
-resolvidos no YouTrack (campo `resolved`, vale para Finalizado, Cancelado, Aprovado, Done...) há mais de
+resolvidos no tracker (YouTrack ou Engage, pela porta da esteira; vale para Finalizado, Cancelado, Done...) há mais de
 $REVISOR_VARRER_HORAS horas (padrão 24), e nenhum commit no PR depois disso. Esse PR é recusado, com o motivo na
 própria recusa. Sem --aplicar só lista o que recusaria. Não chama o Claude. PR sem ticket fica.
 
@@ -84,6 +84,7 @@ import datetime, fcntl, json, os, pathlib, re, shlex, shutil, subprocess, sys
 
 import bitbucket
 import passos
+import porta_tracker
 import prioridade
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -440,21 +441,13 @@ SWEEP_HOURS = int(os.environ.get("REVISOR_VARRER_HORAS", "24"))
 
 
 def resolved(ticket):
-    """Quando o ticket foi resolvido (datetime) e em que estado, ou (None, estado). Erro de leitura: (None, None)."""
-    import urllib.request, urllib.parse
-    url = (os.environ.get("YOUTRACK_URL", "").rstrip("/") + f"/api/issues/{ticket}?"
-           + urllib.parse.urlencode({"fields": "resolved,customFields(name,value(name))"}))
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ.get('YOUTRACK_API_TOKEN', '')}",
-                                               "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            d = json.load(r)
+        t = porta_tracker.abrir(ensaio=True).ticket(ticket)
     except Exception:
         return None, None
-    state = next((c["value"].get("name") for c in d.get("customFields", [])
-                  if c.get("name") == "State" and isinstance(c.get("value"), dict)), "?")
-    when = d.get("resolved")
-    return (datetime.datetime.fromtimestamp(when / 1000, datetime.timezone.utc) if when else None), state
+    if t is None:
+        return None, None
+    return (t.resolvido if t.estado_resolvido else None), (t.estado or "?")
 
 
 def sweep(apply):
@@ -525,7 +518,7 @@ def calibrate(answers):
     with open(out_dir / f"{stamp}.log", "w") as fh:
         subprocess.run([*CLAUDE, "-p", "/revisar-pr-bitbucket " + CALIBRATE.format(prs="\n".join(lines), record=record)],
                        cwd=CLONE, stdout=fh, stderr=subprocess.STDOUT, timeout=TIMEOUT,
-                       env={**{k: v for k, v in os.environ.items() if k not in ("CORRETOR_BITBUCKET_TOKEN", "YOUTRACK_WRITE_TOKEN")},
+                       env={**{k: v for k, v in os.environ.items() if k not in ("CORRETOR_BITBUCKET_TOKEN", "YOUTRACK_WRITE_TOKEN", "YOUTRACK_TOKEN_BOT", "REVISOR_TICKET_PROJETOS")},
                             "BITBUCKET_SO_LEITURA": "1"})
     got = {}
     if not record.exists():
@@ -655,7 +648,7 @@ def main():
                    "comentário de re-revisão (só o que mudou; se nada mudou, a linha de re-revisão) e ponha "
                    f"`{DIRECT}` sozinho na primeira linha.")
     try:
-        code = passos.run(CLAUDE, prompt, CLONE, {k: v for k, v in os.environ.items() if k not in ("CORRETOR_BITBUCKET_TOKEN", "YOUTRACK_WRITE_TOKEN")},
+        code = passos.run(CLAUDE, prompt, CLONE, {k: v for k, v in os.environ.items() if k not in ("CORRETOR_BITBUCKET_TOKEN", "YOUTRACK_WRITE_TOKEN", "YOUTRACK_TOKEN_BOT", "REVISOR_TICKET_PROJETOS")},
                           out, TIMEOUT)
         end = f"claude saiu com {code}"
     except subprocess.TimeoutExpired:

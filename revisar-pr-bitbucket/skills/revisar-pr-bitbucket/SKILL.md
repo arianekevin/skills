@@ -1,6 +1,6 @@
 ---
 name: revisar-pr-bitbucket
-description: "Avalia PRs do Bitbucket para barrar o absurdo antes do merge: se corrigem o ticket do YouTrack, se quebram algo dentro ou fora do escopo (inclusive travar banco) e se abrem brecha de segurança — e aplica o resultado no Bitbucket: PR com ajuste recebe comentário + request changes, PR ok é aprovado (sem merge). Use quando o dev invocar /revisar-pr-bitbucket, mandar um link ou filtro do YouTrack, um link da lista de PRs do Bitbucket, uma lista de tickets, um número ou link de PR do Bitbucket ou uma branch, e pedir para 'avaliar os PRs', 'olhar os PRs desses tickets', 'revisar a versão', 'ver se pode mergear'. NÃO avalia estilo nem 'melhor forma de fazer'."
+description: "Avalia PRs do Bitbucket para barrar o absurdo antes do merge: se corrigem o ticket (YouTrack ou Engage), se quebram algo dentro ou fora do escopo (inclusive travar banco) e se abrem brecha de segurança — e aplica o resultado no Bitbucket: PR com ajuste recebe comentário + request changes, PR ok é aprovado (sem merge). Use quando o dev invocar /revisar-pr-bitbucket, mandar um link ou filtro do tracker (YouTrack ou Engage), um link da lista de PRs do Bitbucket, uma lista de tickets, um número ou link de PR do Bitbucket ou uma branch, e pedir para 'avaliar os PRs', 'olhar os PRs desses tickets', 'revisar a versão', 'ver se pode mergear'. NÃO avalia estilo nem 'melhor forma de fazer'."
 ---
 
 # Revisar PR no Bitbucket
@@ -34,7 +34,7 @@ Leia **`PADROES.md`** (ao lado deste arquivo) antes de agir. Dois têm peso aqui
 
 **Procedência.** Achado só com `arquivo:linha` e cenário concreto, lidos no código. Dúvida vira "(a confirmar: o que faltou olhar)".
 
-**Escrita fora do repositório.** Invocar esta skill sobre um PR é o pedido para comentar, pedir mudança ou aprovar **aquele** PR. Não se estende a outro PR, nem a ticket do YouTrack, nem a merge — merge e decline nunca.
+**Escrita fora do repositório.** Invocar esta skill sobre um PR é o pedido para comentar, pedir mudança ou aprovar **aquele** PR. Não se estende a outro PR, nem a ticket do tracker, nem a merge — merge e decline nunca.
 
 ### Contexto do projeto
 
@@ -43,19 +43,19 @@ Se existir `~/.claude/revisar-pr-bitbucket/contexto/<slug-do-repo>.md`, leia ant
 ## Pré-requisitos
 
 - Credencial do Bitbucket no ambiente, uma das duas: `BITBUCKET_ACCESS_TOKEN` (access token do repositório; age como um usuário-bot com o nome do token e, se definido, é o que vale) ou `BITBUCKET_EMAIL` + `BITBUCKET_API_TOKEN` (API token do Atlassian; age como o dono). Se o shell da sessão não os carregou, `source ~/.zshrc` (ou o arquivo onde o dev os pôs) no mesmo comando.
-- `YOUTRACK_API_TOKEN` (e `YOUTRACK_URL`, quando a entrada não é um link do YouTrack) para ler tickets. Se o ambiente não tiver `YOUTRACK_URL`, use o que o arquivo de contexto do projeto indicar.
+- A porta do tracker da esteira (`esteira_comum`, em `$ESTEIRA_COMUM` ou `~/esteira/comum`) para ler tickets: ela decide pelo prefixo se o ticket está no YouTrack ou no Engage e carrega as credenciais sozinha. Sem ela, `youtrack.py` para com a mensagem de onde procurou; revise pelo título, branch e descrição do PR e diga que o ticket não foi lido.
 - Clone local do repo do PR, para ler o diff. Os scripts descobrem `workspace/slug` pelo `git remote` do diretório atual; fora dele, `--repo workspace/slug`.
 
 Sem token do Bitbucket: peça para o dev criar em https://id.atlassian.com/manage-profile/security/api-tokens → "Create API token with scopes" → app Bitbucket → `read:pullrequest:bitbucket` + `write:pullrequest:bitbucket` (nada de admin, delete ou write:repository), validade curta, e pôr as duas variáveis no arquivo de perfil do shell pelo editor — nunca colar o token no chat. Não procure credencial em keychain ou arquivos.
 
 ## Passo 1 — Montar a lista
 
-Entrada: link/filtro do YouTrack, link da lista de PRs do Bitbucket, ids de ticket, número/link de PR ou branch.
+Entrada: link/filtro do YouTrack ou do Engage, link da lista de PRs do Bitbucket, ids de ticket, número/link de PR ou branch.
 
 ```bash
 S=<diretório desta skill>/scripts
 OUT=<scratchpad>/revisar-pr-bitbucket
-python3 $S/youtrack.py --url '<link do youtrack>' --out $OUT/issues   # ou --query / --ids
+python3 $S/youtrack.py --ids <ID> ... --out $OUT/issues   # ou --url '<link do tracker>' / --query
 cd <clone do repo> && git fetch origin --prune -q
 python3 $S/bitbucket.py list --dest <branch> [--author <nome>]   # PRs abertos (entrada = lista do Bitbucket)
 python3 $S/bitbucket.py find <branch> ...      # PR aberto de cada branch
@@ -66,7 +66,7 @@ python3 $S/bitbucket.py comments <pr>          # comentários do PR (o dev pode 
 
 Link da lista de PRs do Bitbucket: leia destino (`at=`) e autor do link e use `list`. O ticket de cada PR sai do nome da branch, do título ou da descrição.
 
-**Lista só tem PR aberto, fora de draft e sem revisão ativa.** Quando a entrada é uma lista (filtro/link do YouTrack, lista de PRs do Bitbucket, vários tickets ou branches), a lista pode estar errada — filtro velho, link copiado da aba de mergeados. `list`, `find` e `info` marcam cada PR como `REVISAR` ou `PULAR: <motivo>` (MERGED, DECLINED, `draft`, `changes_requested (X)`, `approved (Y)`); só os `REVISAR` seguem. Revisão anterior ao último commit do PR, ou a um comentário de quem não é o revisor, não conta como ativa: o PR volta como `REVISAR: commit novo depois de <revisão>` (ou `comentário novo`) e é re-revisado (ver "Re-revisão" no Passo 2). Não monte a lista com chamada própria à API: com `q`, o parâmetro `state` solto é ignorado e PR mergeado volta como aberto. PR pulado não é revisado, comentado nem remarcado — e `comment`/`request-changes`/`approve` recusam esse PR mesmo que ele escape. Vai para o fim do relatório como "pulado (mergeado / draft / request changes de X / aprovado por Y)"; se a maioria da lista cair fora, diga que a lista parece errada. PR pedido sozinho pelo número, link ou branch é revisado mesmo fechado ou já revisado — o pedido é explícito: avise o estado dele e use `--isolado` na escrita.
+**Lista só tem PR aberto, fora de draft e sem revisão ativa.** Quando a entrada é uma lista (filtro/link do tracker, lista de PRs do Bitbucket, vários tickets ou branches), a lista pode estar errada — filtro velho, link copiado da aba de mergeados. `list`, `find` e `info` marcam cada PR como `REVISAR` ou `PULAR: <motivo>` (MERGED, DECLINED, `draft`, `changes_requested (X)`, `approved (Y)`); só os `REVISAR` seguem. Revisão anterior ao último commit do PR, ou a um comentário de quem não é o revisor, não conta como ativa: o PR volta como `REVISAR: commit novo depois de <revisão>` (ou `comentário novo`) e é re-revisado (ver "Re-revisão" no Passo 2). Não monte a lista com chamada própria à API: com `q`, o parâmetro `state` solto é ignorado e PR mergeado volta como aberto. PR pulado não é revisado, comentado nem remarcado — e `comment`/`request-changes`/`approve` recusam esse PR mesmo que ele escape. Vai para o fim do relatório como "pulado (mergeado / draft / request changes de X / aprovado por Y)"; se a maioria da lista cair fora, diga que a lista parece errada. PR pedido sozinho pelo número, link ou branch é revisado mesmo fechado ou já revisado — o pedido é explícito: avise o estado dele e use `--isolado` na escrita.
 
 Para cada ticket, ache o código:
 - Branch do PR → `git diff $(git merge-base origin/<destino> origin/<branch>) origin/<branch>`, com o destino real do PR.
@@ -173,6 +173,8 @@ python3 $S/bitbucket.py approve <prs ✅>
 ```
 Releia o arquivo antes de postar (o dev pode ter editado). Confira a saída de cada chamada; ERRO em algum PR é dito com o número do PR que ficou sem ação.
 
+Na esteira, com `REVISOR_TICKET_PROJETOS` e `REVISOR_TICKET_REWORK` no ambiente do script (nunca na sessão), o `request-changes` também leva ao ticket desses projetos citado na branch ou no título, pela porta e como bot, um comentário com o link e o último comentário do PR, apaga o aviso anterior do mesmo PR e põe o estado de retrabalho (salvo ticket resolvido). Recusa da porta (sem token do bot, sem papel, projeto espelhado, ticket fora do tracker) sai como `ticket X: PULADO <motivo>`, vai para `$REVISOR_DIR/pulados-engage.jsonl` e não segura o PR: a marca no Bitbucket já foi aplicada.
+
 Entrega final: tabela ticket | PR (link) | veredito | ação aplicada (comentado + request changes / aprovado / nada / pulado: fechado ou revisão ativa).
 
 ### Registro do veredito
@@ -185,7 +187,7 @@ Só quando o pedido indicar um arquivo de registro. Uma linha JSON por PR revisa
 
 `portas_abertas` (opcional): furo de segurança (acesso, permissão, tenant, dado de outra conta) que a busca nas portas irmãs achou fora do caminho do ticket — o mesmo defeito que o PR corrigiu, numa porta que o ticket não cita (a outra versão da API, a outra integração). Uma entrada por porta: `{"onde": "<arquivo:linha>", "o_que": "<o que falta conferir, uma linha>"}`, só com `onde` conferido no código. Não é achado e não muda veredito, nota nem comentário: quem consome o registro leva a porta até alguém que decide se vira ticket. Porta irmã no caminho do ticket continua sendo `parcial`.
 
-`tickets`: os ids do YouTrack que o PR trata (lista vazia se não houver). `categorias`: uma por tipo de achado de pé (❌/⚠️), sem repetir; lista vazia se aprovado ou inconclusivo, salvo `investigacao`. Só destes valores:
+`tickets`: os ids dos tickets que o PR trata (lista vazia se não houver). `categorias`: uma por tipo de achado de pé (❌/⚠️), sem repetir; lista vazia se aprovado ou inconclusivo, salvo `investigacao`. Só destes valores:
 - `investigacao`: PR de investigação aprovado (só log ou diagnóstico, primeira etapa; não fecha o ticket). Vai com veredito `aprovado`
 - `nao_corrige_o_ticket`: o erro do ticket continua (não toca o ponto que falha, se apresenta como correção e só mexe em log ou mensagem, correção desfeita)
 - `parcial`: corrige um caminho do ticket e deixa outro citado nele

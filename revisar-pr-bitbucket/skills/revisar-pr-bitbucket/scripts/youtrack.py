@@ -1,25 +1,17 @@
 #!/usr/bin/env python3
-"""Baixa tickets do YouTrack (descrição + comentários) e extrai PRs e commits citados.
+import argparse, json, os, sys, urllib.parse
 
-Uso:
-  youtrack.py --url '<link de busca do YouTrack>' --out DIR
-  youtrack.py --query 'Versão: X tag: {Y}' --out DIR
-  youtrack.py --ids ABC-1 ABC-2 --out DIR
-
-Grava DIR/<ID>.json e imprime uma linha por ticket: ID | prioridade | estado | PRs | commits | título.
-Precisa de $YOUTRACK_API_TOKEN. A instância sai do --url; com --query/--ids, de $YOUTRACK_URL
-(ex.: https://empresa.myjetbrains.com/youtrack).
-"""
-import argparse, json, os, re, sys, urllib.parse, urllib.request
+import porta_tracker
 
 
-def get(base, path, params):
-    token = os.environ.get("YOUTRACK_API_TOKEN")
-    if not token:
-        sys.exit("YOUTRACK_API_TOKEN não está no ambiente")
-    url = f"{base}/api/{path}?{urllib.parse.urlencode(params)}"
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
-    return json.load(urllib.request.urlopen(req))
+def ids_do_link(link):
+    u = urllib.parse.urlparse(link)
+    q = urllib.parse.parse_qs(u.query)
+    if q.get("issue"):
+        return q["issue"], None, None
+    if "/issue/" in u.path:
+        return [u.path.split("/issue/")[1].split("/")[0]], None, None
+    return None, q["q"][0], ("youtrack" if "youtrack" in u.netloc or "/youtrack" in u.path else "engage")
 
 
 def main():
@@ -28,34 +20,39 @@ def main():
     g.add_argument("--query")
     g.add_argument("--url")
     g.add_argument("--ids", nargs="+")
+    ap.add_argument("--adaptador")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
+    try:
+        t = porta_tracker.abrir(ensaio=True)
+    except porta_tracker.SemPorta as e:
+        sys.exit(str(e))
+
+    ids, query, adaptador = a.ids, a.query, a.adaptador
     if a.url:
-        u = urllib.parse.urlparse(a.url)
-        prefix = u.path.split("/issues")[0].split("/issue/")[0]
-        base = f"{u.scheme}://{u.netloc}{prefix}"
-        a.query = urllib.parse.parse_qs(u.query)["q"][0]
-    else:
-        base = os.environ.get("YOUTRACK_URL", "").rstrip("/")
-        if not base:
-            sys.exit("defina $YOUTRACK_URL (ex.: https://empresa.myjetbrains.com/youtrack) ou passe --url")
+        ids, query, adaptador = ids_do_link(a.url)
+    if ids is None:
+        try:
+            ids = [i.chave for i in t.buscar(query, limite=500, adaptador=adaptador)]
+        except Exception as e:
+            sys.exit(f"busca '{query}' no {adaptador or t.config.padrao} falhou: {type(e).__name__}: {str(e)[:200]}")
 
-    if a.query:
-        ids = [i["idReadable"] for i in get(base, "issues", {"query": a.query, "fields": "idReadable", "$top": 500})]
-    else:
-        ids = a.ids
-
-    fields = "idReadable,summary,description,customFields(name,value(name)),comments(text,created,author(login))"
+    falhou = 0
     for id_ in ids:
-        d = get(base, f"issues/{id_}", {"fields": fields})
-        json.dump(d, open(os.path.join(a.out, f"{id_}.json"), "w"), ensure_ascii=False, indent=1)
-        cf = {c["name"]: (c["value"] or {}).get("name") if isinstance(c["value"], dict) else c["value"] for c in d["customFields"]}
-        txt = " ".join(c["text"] or "" for c in d["comments"])
-        prs = sorted(set(re.findall(r"pull-requests/(\d+)", txt)))
-        commits = sorted(set(re.findall(r"commits? `([0-9a-f]{7,40})`", txt)))
-        print(f"{id_} | {cf.get('Priority')} | {cf.get('State')} | PRs={','.join(prs) or '-'} | commits={','.join(commits) or '-'} | {d['summary']}")
+        try:
+            ticket = t.exigir_ticket(id_)
+            d = porta_tracker.como_json(ticket, t.comentarios(id_), link=t.link_web(id_),
+                                        tracker=t.adaptador_de(id_).nome)
+        except Exception as e:
+            falhou += 1
+            print(f"{id_} | ERRO {type(e).__name__}: {str(e)[:160]}", file=sys.stderr)
+            continue
+        with open(os.path.join(a.out, f"{id_}.json"), "w") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+        print(porta_tracker.linha(d))
+    sys.exit(1 if falhou else 0)
 
 
 if __name__ == "__main__":

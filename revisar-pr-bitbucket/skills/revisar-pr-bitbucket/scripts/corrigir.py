@@ -333,10 +333,9 @@ def reopen(base, pr, d):
 
 
 def tickets(d, issues):
-    """Baixa o ticket do PR se ainda não está na pasta (o corretor não tem credencial do YouTrack)."""
     ids = set(TICKET.findall(d["source"]["branch"]["name"] + " " + d["title"]))
     missing = [i for i in ids if not (issues / f"{i}.json").exists()]
-    if missing and os.environ.get("YOUTRACK_API_TOKEN"):
+    if missing:
         subprocess.run([sys.executable, str(HERE / "youtrack.py"), "--ids", *missing, "--out", str(issues)],
                        cwd=CLONE, capture_output=True, text=True)
 
@@ -422,7 +421,7 @@ def correct(base, pr, dry, only_resolved=False):
 
         (work / "veredito.json").unlink(missing_ok=True)
         end = session(REVISOR, ASK_GATE.format(v=v, last=" — é a última volta" if v == VOLTAS else "", **fmt),
-                      tree, {k: v for k, v in os.environ.items() if k not in ("CORRETOR_BITBUCKET_TOKEN", "YOUTRACK_WRITE_TOKEN")},
+                      tree, {k: v for k, v in os.environ.items() if k not in ("CORRETOR_BITBUCKET_TOKEN", "YOUTRACK_WRITE_TOKEN", "YOUTRACK_TOKEN_BOT", "REVISOR_TICKET_PROJETOS")},
                       DIR / "rodadas" / f"{stamp}-portao-{pr}-{v}.log")
         try:
             verdict = json.loads((work / "veredito.json").read_text())

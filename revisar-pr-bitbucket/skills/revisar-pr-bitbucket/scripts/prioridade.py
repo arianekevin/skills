@@ -1,4 +1,6 @@
-import json, os, urllib.parse, urllib.request
+import os
+
+import porta_tracker
 
 INTERNAL_REQUESTERS = {s.strip() for s in os.environ.get("REVISOR_SOLICITANTES_INTERNOS", "NectarCRM,Time QA").split(",") if s.strip()}
 UNKNOWN = (5, 9, float("inf"))
@@ -6,12 +8,7 @@ _known = {}
 
 
 def _fields(ticket):
-    url = (os.environ.get("YOUTRACK_URL", "").rstrip("/") + f"/api/issues/{ticket}?"
-           + urllib.parse.urlencode({"fields": "customFields(name,value(name))"}))
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ.get('YOUTRACK_API_TOKEN', '')}",
-                                               "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return {c.get("name"): c.get("value") for c in json.load(r).get("customFields", [])}
+    return porta_tracker.campos_crus(porta_tracker.abrir(ensaio=True).exigir_ticket(ticket))
 
 
 def rank_from_fields(fields):
