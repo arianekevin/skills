@@ -212,14 +212,17 @@ def linear(tree, dest, head, pr, name, email):
     if not merge:
         return None
     base = git("rev-parse", f"{merge[-1]}^2", cwd=tree)[1]
-    own = git("log", "--no-merges", "--format=%s", f"{base}..{head}", cwd=tree)[1].splitlines()
+    try:
+        st, d = bitbucket.call("GET", f"{bitbucket.resolve_repo(None)}/pullrequests/{pr}", params={"fields": "title"})
+        title = (d.get("title") or "").strip() if st == 200 else ""
+    except Exception:
+        title = ""
+    subject = title or git("log", "-1", "--no-merges", "--format=%s", head, cwd=tree)[1] or f"PR #{pr}"
     who = git("log", "-1", "--no-merges", "--format=%an%x00%ae%x00%aI", head, cwd=tree)[1].split("\0")
     if len(who) != 3:
         return None
-    lines = [own[-1] if own else f"PR #{pr}", "",
+    lines = [subject, "",
              f"Refeito em cima da {dest} pelo corretor (rebase num commit só, conflito resolvido) a partir de {head}."]
-    if len(own) > 1:
-        lines += ["", "Commits do PR:", *(f"- {x}" for x in reversed(own))]
     env = {**os.environ, "GIT_AUTHOR_NAME": who[0], "GIT_AUTHOR_EMAIL": who[1], "GIT_AUTHOR_DATE": who[2],
            "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email}
     r = subprocess.run(["git", "commit-tree", "HEAD^{tree}", "-p", base, "-F", "-"], cwd=tree, env=env,
