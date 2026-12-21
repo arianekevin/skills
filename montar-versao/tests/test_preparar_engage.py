@@ -98,6 +98,36 @@ class GravacaoDoPreparo(unittest.TestCase):
                      for k, v in corpo["fields"].items()}
             self.assertEqual(nomes, {"Projeto": "Release e CI/CD", "Versão": "v26.4.017"})
 
+    def test_novo_sem_responsavel_vai_para_o_bot_junto_da_troca_de_versao(self):
+        with EngageFalso() as falso:
+            sobras = preparar.sobras_da_anterior("v26.4.016")
+            por_id = {i: issue for i, (issue, _) in sobras.items()}
+            preparar.gravar_no_engage("v26.4.017", ["WEB", "PID"], ["WEB-31144"], por_id, [], "Versão - 21/12", "d")
+            alteracoes = [c for c in falso.escritas() if c[0] == "PATCH" and "assigneeId" in (c[3] or {})]
+            self.assertEqual([c[1] for c in alteracoes], ["issues/WEB-31144"])
+            self.assertEqual(alteracoes[0][3]["assigneeId"], "6b0f6d90ba28e44feb156c79")
+            self.assertEqual(falso._detalhe("WEB-31144")["assignee"]["name"], "Claude Bot")
+
+    def test_so_novo_sem_responsavel_e_sem_tag_de_espera_vai_para_o_bot(self):
+        with EngageFalso():
+            sobras = {i: issue for i, (issue, _) in preparar.sobras_da_anterior("v26.4.016").items()}
+        self.assertTrue(preparar.vai_para_o_bot("WEB-31144", sobras["WEB-31144"]))
+        self.assertFalse(preparar.vai_para_o_bot("WEB-31101", sobras["WEB-31101"]))
+        self.assertFalse(preparar.vai_para_o_bot("WEB-23087", sobras["WEB-23087"]))
+        novo = copy.deepcopy(sobras["WEB-31144"])
+        self.assertFalse(preparar.vai_para_o_bot("DEL-1", novo))
+        self.assertFalse(preparar.vai_para_o_bot("WEB-31144", {**novo, "tipo": "tarefa"}))
+        self.assertFalse(preparar.vai_para_o_bot("WEB-31144", {**novo, "tags": ["Backlog"]}))
+        self.assertFalse(preparar.vai_para_o_bot("WEB-31144", {**novo, "responsavel": "Pessoa 2"}))
+
+    def test_responsavel_que_apareceu_depois_da_busca_nao_e_trocado(self):
+        with EngageFalso() as falso:
+            falso._detalhe("WEB-31144")["assignee"] = {"id": "x", "name": "Pessoa 2"}
+            sobras = preparar.sobras_da_anterior("v26.4.016")
+            por_id = {i: issue for i, (issue, _) in sobras.items()}
+            preparar.gravar_no_engage("v26.4.017", ["WEB", "PID"], ["WEB-31144"], por_id, [], "Versão - 21/12", "d")
+            self.assertFalse([c for c in falso.escritas() if c[0] == "PATCH" and "assigneeId" in (c[3] or {})])
+
     def test_ticket_que_ja_tem_a_versao_nao_recebe_patch(self):
         por_id = {"WEB-31102": ticket_web("WEB-31102", "v26.4.016", "Aprovado")}
         with EngageFalso() as falso:

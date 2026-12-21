@@ -143,7 +143,9 @@ def _da_busca(issue):
     pares = [(f["name"], f.get("value")) for f in issue.get("fieldValues") or []]
     return {"idReadable": issue["key"], "summary": issue.get("title") or "", "description": issue.get("description"),
             "customFields": _campos_no_formato_antigo((issue.get("state") or {}).get("name"), pares),
-            "comments": [], "updated": _milissegundos(issue.get("updatedAt")), "updatedAt": issue.get("updatedAt")}
+            "comments": [], "updated": _milissegundos(issue.get("updatedAt")), "updatedAt": issue.get("updatedAt"),
+            "tipo": issue.get("type"), "responsavel": (issue.get("assignee") or {}).get("name"),
+            "tags": [tag["name"] for tag in issue.get("tags") or []]}
 
 
 def _do_detalhe(issue):
@@ -221,6 +223,15 @@ def por_campo(chave, nome, valor):
         return False
     id_do_campo, id_do_valor = _opcao(atual["project"]["key"], nome, valor)
     pedir(f"issues/{atual['key']}", metodo="PATCH", corpo={"fields": {id_do_campo: id_do_valor}})
+    return True
+
+
+def por_responsavel(chave, responsavel):
+    atual = _detalhe_bruto(chave)
+    if atual.get("assignee"):
+        return False
+    pedir(f"issues/{atual['key']}", metodo="PATCH",
+          corpo={"assigneeId": id_da_pessoa(atual["project"]["key"], responsavel)})
     return True
 
 

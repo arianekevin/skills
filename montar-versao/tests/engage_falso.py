@@ -161,6 +161,9 @@ class EngageFalso:
         detalhe = self._detalhe(chave)
         if "description" in corpo:
             detalhe["description"] = corpo["description"]
+        if "assigneeId" in corpo:
+            pessoa = next(p for dados in self.projetos.values() for p in dados["people"] if p["id"] == corpo["assigneeId"])
+            detalhe["assignee"] = {"id": pessoa["id"], "name": pessoa["name"]}
         for id_do_campo, id_do_valor in (corpo.get("fields") or {}).items():
             campo = next(f for dados in self.projetos.values() for f in dados["project"]["fields"] if f["id"] == id_do_campo)
             nome = next(o["name"] for o in campo["options"] if o["id"] == id_do_valor)

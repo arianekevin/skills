@@ -169,6 +169,12 @@ QA aprova depois da tag, testando no insider, e o código já subiu com ela.
 
 Esses tickets trocam a versão anterior pela nova sem A CONFIRMAR, mesmo os da linha `vue…`.
 O plano mostra o motivo de cada um ("sobra da … (estado)").
+
+**Novo sem dono vai para o Claude Bot.** Ticket do WEB que entra na versão em estado Novo, sem
+responsável, que não é Task e não tem as tags "Backlog" nem "Aguardando produto", recebe o
+Claude Bot como responsável no mesmo passo da troca de versão. Sem isso o agente de bugfix
+nunca o pega: a fila de novos dele só aceita ticket sem Versão. Quem já tem responsável não é
+tocado. O plano lista os IDs ("Vão para o Claude Bot").
 Ticket PID nunca troca de versão: cada versão tem o seu, criado para ela, mesmo aberto.
 
 **Quais tickets entram.** WEB (`PREPARAR_PROJETOS="WEB CX"` amplia) em "Apto para teste" ou "Aprovado",

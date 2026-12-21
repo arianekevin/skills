@@ -46,6 +46,9 @@ CAMPO = "Versão"
 PID_TIPO, PID_PRIORIDADE, PID_CAMPOS = "tarefa", "critica", {"Projeto": "Release e CI/CD"}
 OUTROS_LIMITE = int(os.environ.get("OUTROS_LIMITE", "8"))  # itens num ticket que junta seções
 RESPONSAVEL = os.environ.get("PREPARAR_RESPONSAVEL", "Hugo_Freitas")
+BOT = os.environ.get("PREPARAR_BOT", "Claude Bot")
+PROJETO_DO_BOT = "WEB"
+TAGS_FORA_DO_BOT = {"Backlog", "Aguardando produto"}
 RESPONSAVEL_OUTROS = os.environ.get("PREPARAR_RESPONSAVEL_OUTROS", "Claude_Bot")
 PROJETO_DOS_OUTROS, OUTROS_TIPO, OUTROS_PRIORIDADE = "WEB", "bug", "baixa"
 OUTROS_PROJETO, OUTROS_APLICACAO, OUTROS_AMBIENTE = "BugFix e Melhorias", "WEB", "Alpha"
@@ -585,6 +588,11 @@ def separar_a_pedido(entram):
     return [i for i in entram if i not in pedidos], [i for i in entram if i in pedidos]
 
 
+def vai_para_o_bot(chave, issue):
+    return (chave.split("-")[0] == PROJETO_DO_BOT and campo(issue, "State") == "Novo" and not issue.get("responsavel")
+            and issue.get("tipo") != "tarefa" and not set(issue.get("tags") or []) & TAGS_FORA_DO_BOT)
+
+
 def gravar_no_engage(versao, faltam_valor, entram, por_id, existente, titulo, desc):
     sem_admin = []
     for k in faltam_valor:
@@ -598,6 +606,8 @@ def gravar_no_engage(versao, faltam_valor, entram, por_id, existente, titulo, de
     for i in entram:
         if campo(por_id[i], CAMPO) != versao:
             engage.por_campo(i, CAMPO, versao)
+        if vai_para_o_bot(i, por_id[i]):
+            engage.por_responsavel(i, BOT)
     if existente:
         pid = existente[0]["idReadable"]
         if existente[0].get("description") != desc:
@@ -829,6 +839,9 @@ def main():
         atual = campo(por_id[i], CAMPO)
         marca = "" if atual in (None, a.versao) else (f"  [A CONFIRMAR: tem {atual}]" if i in outra_linha else f"  [troca {atual}]")
         print(f"  {i}  {' + '.join(origem[i])}{marca}  {por_id[i]['summary'][:80]}")
+    para_o_bot = [i for i in entram if vai_para_o_bot(i, por_id[i])]
+    if para_o_bot:
+        print(f"Vão para o {BOT} (Novo, sem responsável): {' '.join(para_o_bot)}")
     if a_pedido:
         print(f"Fora a pedido: {' '.join(a_pedido)}")
     for i in sorted(so_fora):
