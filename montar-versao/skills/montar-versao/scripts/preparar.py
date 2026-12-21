@@ -25,7 +25,8 @@
 Ambiente: $ENGAGE_URL + $ENGAGE_TOKEN_ARI (ou ~/.config/youtrack/env.engage), $BITBUCKET_EMAIL + $BITBUCKET_API_TOKEN (ou
 $BITBUCKET_ACCESS_TOKEN). Repositórios: $REPO (nectarcrm, padrão: o diretório atual) e
 $SERVICOS ("caminho:rótulo ..."; padrão sparknectarbi:BI3 e automation-flow:automation-flow,
-irmãos do nectarcrm). Saída: 0 ok · 2 uso/validação · 4 falha de API · 5 projeto a confirmar (nada gravado).
+irmãos do nectarcrm). $SEM_TICKET ("DEL-2594 ..."): tickets que ficam fora desta versão a pedido
+(não ganham Versão nem pedem o valor no projeto deles). Saída: 0 ok · 2 uso/validação · 4 falha de API · 5 projeto a confirmar (nada gravado).
 """
 import argparse, base64, datetime, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
@@ -578,6 +579,11 @@ def sobras_da_anterior(anterior):
     return sobras
 
 
+def separar_a_pedido(entram):
+    pedidos = set(os.environ.get("SEM_TICKET", "").split())
+    return [i for i in entram if i not in pedidos], [i for i in entram if i in pedidos]
+
+
 def gravar_no_engage(versao, faltam_valor, entram, por_id, existente, titulo, desc):
     sem_admin = []
     for k in faltam_valor:
@@ -763,6 +769,8 @@ def main():
     mantidos = [i for i in outra_linha if i in a.manter or campo(por_id[i], "State") != ESTADO]
     entram = [i for i in entram if i not in mantidos]
     outra_linha = [i for i in outra_linha if i not in mantidos]
+    entram, a_pedido = separar_a_pedido(entram)
+    outra_linha = [i for i in outra_linha if i not in a_pedido]
 
     if a.outros_material or a.outros:
         if a_confirmar or outra_linha:
@@ -820,6 +828,8 @@ def main():
         atual = campo(por_id[i], CAMPO)
         marca = "" if atual in (None, a.versao) else (f"  [A CONFIRMAR: tem {atual}]" if i in outra_linha else f"  [troca {atual}]")
         print(f"  {i}  {' + '.join(origem[i])}{marca}  {por_id[i]['summary'][:80]}")
+    if a_pedido:
+        print(f"Fora a pedido: {' '.join(a_pedido)}")
     for i in sorted(so_fora):
         if i in fora:
             print(f"  fora: {i}  {' + '.join(so_fora[i])}  {por_id[i]['summary'][:80]}")

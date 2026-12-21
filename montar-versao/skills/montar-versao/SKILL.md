@@ -97,6 +97,7 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
      conta como outra linha: troca sozinho, mesmo Aprovado. Se for trocar, use `TROCAR="IN-1 IN-2" montar.sh preparar`. Se ficar na outra
      linha, use `MANTER="IN-1 IN-2" montar.sh preparar`: o ticket sai desta versão e o
      campo não muda. Os dois podem ir juntos, cada ticket em um.
+   - Ticket que não deve subir nesta versão (ex.: de projeto que fica fora): `SEM_TICKET="DEL-2594 ..." montar.sh preparar` tira da versão, sem gravar Versão nem pedir o valor no projeto dele; o plano mostra `Fora a pedido`.
 3. `montar.sh preparar` faz, nesta ordem:
    - commit `chore: bump versao para <versão>` no pom, sobre a ponta da alpha, e push
      (só fast-forward);

@@ -1,4 +1,5 @@
 import argparse, contextlib, copy, datetime, io, json, os, tempfile, unittest
+from unittest import mock
 
 from engage_falso import EngageFalso
 
@@ -237,6 +238,35 @@ class TicketQueMudouDeProjeto(unittest.TestCase):
         with EngageFalso():
             self.assertEqual(preparar.projetos_sem_o_valor("v26.4.017", ["DEL"]), ["WEB", "PID", "DEL"])
             self.assertEqual(preparar.projetos_sem_o_valor("v26.4.017", ["FI"]), ["WEB", "PID"])
+
+
+class TicketForaAPedido(unittest.TestCase):
+    def preparar_com(self, falso, sem_ticket):
+        for k in ("WEB", "PID"):
+            falso._campo(k, "Versão")["options"].append({"id": f"v017-{k}", "name": "v26.4.017", "color": None})
+        movidos, _ = preparar.movidos_de_projeto({"WEB-31099"}, {})
+        por_id = {"WEB-31149": ticket_web("WEB-31149"), **{m["idReadable"]: m for m in movidos.values()}}
+        with mock.patch.dict(os.environ, {"SEM_TICKET": sem_ticket}):
+            entram, a_pedido = preparar.separar_a_pedido(["DEL-2594", "WEB-31149"])
+        extras = sorted({i.split("-")[0] for i in entram} - set(preparar.PROJETOS_ENGAGE))
+        faltam = preparar.projetos_sem_o_valor("v26.4.017", extras)
+        return entram, a_pedido, faltam, por_id
+
+    def test_ticket_movido_sem_o_valor_no_projeto_fica_fora_sem_saida_5_nem_patch(self):
+        with EngageFalso(sem_admin=True) as falso:
+            entram, a_pedido, faltam, por_id = self.preparar_com(falso, "DEL-2594 DEL-9999")
+            pid = preparar.gravar_no_engage("v26.4.017", faltam, entram, por_id, [], "Versão - 21/12", "d")
+            caminhos = [c[1] for c in falso.escritas()]
+        self.assertEqual((entram, a_pedido, faltam), (["WEB-31149"], ["DEL-2594"], []))
+        self.assertEqual(pid, "PID-9001")
+        self.assertNotIn("issues/DEL-2594", caminhos)
+        self.assertIn("issues/WEB-31149", caminhos)
+
+    def test_sem_o_pedido_o_valor_que_falta_no_projeto_do_ticket_da_saida_5(self):
+        with EngageFalso(sem_admin=True) as falso:
+            entram, a_pedido, faltam, por_id = self.preparar_com(falso, "")
+            codigo, _ = saida_de(preparar.gravar_no_engage, "v26.4.017", faltam, entram, por_id, [], "Versão - 21/12", "d")
+        self.assertEqual((a_pedido, faltam, codigo), ([], ["DEL"], 5))
 
 
 if __name__ == "__main__":
