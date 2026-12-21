@@ -1,0 +1,62 @@
+{
+ "activities": [
+  {
+   "id": "6b242ed58287f5885b0b2f7b",
+   "kind": "criacao",
+   "body": null,
+   "meta": null,
+   "actorType": "usuario",
+   "automation": null,
+   "author": {
+    "id": "69e0ea5706afd15e775d00b6",
+    "name": "Pessoa 8",
+    "nickname": "pessoa8",
+    "email": "pessoa8@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "actingAs": null,
+   "createdAt": "2026-12-17T18:49:57.862Z",
+   "editedAt": null
+  },
+  {
+   "id": "6b2438d0cc72d279d7bd11f9",
+   "kind": "comentario",
+   "body": "PR aberto: https://bitbucket.org/gitcolmeia/sparknectarbi/pull-requests/77",
+   "meta": {
+    "mencoes": []
+   },
+   "actorType": "usuario",
+   "automation": null,
+   "author": {
+    "id": "6a1f1fd30023637f0a5857aa",
+    "name": "Pessoa 2",
+    "nickname": "pessoa2",
+    "email": "pessoa2@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "actingAs": null,
+   "createdAt": "2026-12-17T19:32:32.108Z",
+   "editedAt": null
+  },
+  {
+   "id": "6b256b8e85a8ef229bda559b",
+   "kind": "comentario",
+   "body": "PR aberto: https://bitbucket.org/gitcolmeia/sparknectarbi/pull-requests/77",
+   "meta": {
+    "mencoes": []
+   },
+   "actorType": "usuario",
+   "automation": null,
+   "author": {
+    "id": "6a2800940023637f0aed5c35",
+    "name": "Pessoa 5",
+    "nickname": "pessoa5",
+    "email": "pessoa5@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "actingAs": null,
+   "createdAt": "2026-12-18T17:21:18.455Z",
+   "editedAt": null
+  }
+ ]
+}

@@ -1,0 +1,101 @@
+{
+ "issue": {
+  "id": "6b2420ee8287f5885b05de7a",
+  "key": "DEL-2594",
+  "number": 2594,
+  "title": "Ticket de exemplo 2594",
+  "description": "Descrição de exemplo 2594.\nPR https://bitbucket.org/gitcolmeia/nectarcrm/pull-requests/2594",
+  "type": "bug",
+  "priority": "baixa",
+  "state": {
+   "id": "6b11746de5a247927ce9aa0c",
+   "name": "Apto para teste",
+   "category": "em_andamento",
+   "color": "#f59e0b"
+  },
+  "assignee": {
+   "id": "6b0f6d90ba28e44feb156c79",
+   "name": "Pessoa 3",
+   "email": "pessoa3@exemplo.com.br",
+   "avatarUrl": null
+  },
+  "createdBy": {
+   "id": "6a2800940023637f0aed5c35",
+   "name": "Pessoa 5",
+   "email": "pessoa5@exemplo.com.br",
+   "avatarUrl": null
+  },
+  "sprint": null,
+  "tags": [],
+  "estimateMinutes": null,
+  "points": null,
+  "startsOn": null,
+  "dueOn": null,
+  "rank": 2429952,
+  "createdAt": "2026-12-17T17:50:38.876Z",
+  "updatedAt": "2026-12-18T18:08:08.909Z",
+  "closedAt": null,
+  "sla": null,
+  "canEdit": true,
+  "canTransition": true,
+  "canLogTime": true,
+  "project": {
+   "id": "6b11746de5a247927ce9aa17",
+   "key": "DEL"
+  },
+  "epic": null,
+  "fields": [
+   {
+    "id": "6b11746ee5a247927ce9adba",
+    "name": "Versão",
+    "kind": "versao",
+    "options": [],
+    "value": null,
+    "text": null
+   },
+   {
+    "id": "6b11746ee5a247927ce9b20a",
+    "name": "Projeto",
+    "kind": "enum",
+    "options": [
+     {
+      "id": "6b11746ee5a247927ce9b233",
+      "name": "Talk - Recarga auto",
+      "archived": false
+     }
+    ],
+    "value": "6b11746ee5a247927ce9b233",
+    "text": "Talk - Recarga auto"
+   }
+  ],
+  "followers": [
+   {
+    "id": "6b0f6d90ba28e44feb156c79",
+    "name": "Pessoa 3",
+    "nickname": "pessoa3",
+    "email": "pessoa3@exemplo.com.br",
+    "avatarUrl": null
+   },
+   {
+    "id": "6a2800940023637f0aed5c35",
+    "name": "Pessoa 5",
+    "nickname": "pessoa5",
+    "email": "pessoa5@exemplo.com.br",
+    "avatarUrl": null
+   }
+  ],
+  "following": false,
+  "archived": null,
+  "parent": {
+   "key": "DEL-1654",
+   "title": "Recarga automática do Talk+"
+  },
+  "subtasks": {
+   "items": [],
+   "resolved": 0,
+   "total": 0
+  },
+  "youtrackUrl": null,
+  "youtrackUnlinked": null
+ }
+}

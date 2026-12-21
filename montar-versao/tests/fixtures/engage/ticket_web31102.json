@@ -1,0 +1,108 @@
+{
+ "issue": {
+  "id": "6b242ed58287f5885b0b2f77",
+  "key": "WEB-31102",
+  "number": 31102,
+  "title": "Ticket de exemplo 31102",
+  "description": "Descrição de exemplo 31102.\nPR https://bitbucket.org/gitcolmeia/nectarcrm/pull-requests/31102",
+  "type": "bug",
+  "priority": "normal",
+  "state": {
+   "id": "6b231391d2de693f938cc64b",
+   "name": "Aprovado",
+   "category": "em_andamento",
+   "color": "#f59e0b"
+  },
+  "assignee": {
+   "id": "6b0f6d90ba28e44feb156c79",
+   "name": "Pessoa 3",
+   "email": "pessoa3@exemplo.com.br",
+   "avatarUrl": null
+  },
+  "createdBy": {
+   "id": "69e0ea5706afd15e775d00b6",
+   "name": "Pessoa 8",
+   "email": "pessoa8@exemplo.com.br",
+   "avatarUrl": null
+  },
+  "sprint": null,
+  "tags": [],
+  "estimateMinutes": null,
+  "points": null,
+  "startsOn": null,
+  "dueOn": null,
+  "rank": 5254144,
+  "createdAt": "2026-12-17T18:49:57.805Z",
+  "updatedAt": "2026-12-18T17:21:18.522Z",
+  "closedAt": null,
+  "sla": {
+   "due": "2027-01-28",
+   "workdaysLeft": 28,
+   "overdue": false
+  },
+  "canEdit": true,
+  "canTransition": true,
+  "canLogTime": true,
+  "project": {
+   "id": "6b231391d2de693f938cc66d",
+   "key": "WEB"
+  },
+  "epic": null,
+  "fields": [
+   {
+    "id": "6b231392d2de693f938cc6d1",
+    "name": "Projeto",
+    "kind": "enum",
+    "options": [
+     {
+      "id": "6b231392d2de693f938cc6de",
+      "name": "BugFix e Melhorias",
+      "archived": false
+     }
+    ],
+    "value": "6b231392d2de693f938cc6de",
+    "text": "BugFix e Melhorias"
+   },
+   {
+    "id": "6b231396d2de693f938cd9da",
+    "name": "Versão",
+    "kind": "versao",
+    "options": [
+     {
+      "id": "6b231396d2de693f938cdb4b",
+      "name": "v26.4.016",
+      "archived": false
+     }
+    ],
+    "value": "6b231396d2de693f938cdb4b",
+    "text": "v26.4.016"
+   }
+  ],
+  "followers": [
+   {
+    "id": "6b0f6d90ba28e44feb156c79",
+    "name": "Pessoa 3",
+    "nickname": "pessoa3",
+    "email": "pessoa3@exemplo.com.br",
+    "avatarUrl": null
+   },
+   {
+    "id": "69e0ea5706afd15e775d00b6",
+    "name": "Pessoa 8",
+    "nickname": "pessoa8",
+    "email": "pessoa8@exemplo.com.br",
+    "avatarUrl": null
+   }
+  ],
+  "following": false,
+  "archived": null,
+  "parent": null,
+  "subtasks": {
+   "items": [],
+   "resolved": 0,
+   "total": 0
+  },
+  "youtrackUrl": null,
+  "youtrackUnlinked": null
+ }
+}

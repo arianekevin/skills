@@ -1,7 +1,7 @@
 ---
 name: montar-versao
 model: opus
-description: Prepara e monta versão do nectarcrm (insider toda segunda e quarta; app só na segunda) — começa sempre vendo se a próxima versão já está no YouTrack (então tagueia com esse número) ou não (então prepara); o preparo da próxima versão de bugfix (bump do pom na alpha, versão no campo Versão do YouTrack, tickets aptos do backend nela e ticket de versão para o Hugo), a versão principal (tag na alpha, vYY.T.NNN) ou hotfix (vYY.T.NNN.H), que parte da versão ou hotfix mais recente e leva só os commits escolhidos, não a alpha inteira. Dá push na tag (e na branch do hotfix; na principal, também no bump na alpha). Use quando pedirem "monta a versão pra insider", "prepara a próxima bugfix", "prepara a próxima versão", "abre a versão da semana", "monta a versão", "fecha a versão", "gera a tag", "monta um hotfix", "hotfix com o WEB-1234", "leva esse fix pra produção sem a alpha".
+description: Prepara e monta versão do nectarcrm (insider toda segunda e quarta; app só na segunda) — começa sempre vendo se a próxima versão já está no Engage (então tagueia com esse número) ou não (então prepara); o preparo da próxima versão de bugfix (bump do pom na alpha, versão no campo Versão do Engage, tickets aptos do backend nela e ticket de versão para o Hugo), a versão principal (tag na alpha, vYY.T.NNN) ou hotfix (vYY.T.NNN.H), que parte da versão ou hotfix mais recente e leva só os commits escolhidos, não a alpha inteira. Dá push na tag (e na branch do hotfix; na principal, também no bump na alpha). Use quando pedirem "monta a versão pra insider", "prepara a próxima bugfix", "prepara a próxima versão", "abre a versão da semana", "monta a versão", "fecha a versão", "gera a tag", "monta um hotfix", "hotfix com o WEB-1234", "leva esse fix pra produção sem a alpha".
 ---
 
 # Preparar e montar versão, e hotfix (nectarcrm)
@@ -22,7 +22,7 @@ hotfix) que ela montar, e no commit de bump da principal na alpha — em mais na
 
 ```
 montar.sh montar    [--plano]                          # decide: preparar ou principal
-montar.sh preparar  [--plano]                          # próxima principal: bump + YouTrack
+montar.sh preparar  [--plano]                          # próxima principal: bump + Engage
 montar.sh principal [--plano]                          # sempre da ponta da origin/alpha
 montar.sh hotfix    [--plano] [--app | --base vYY.T.NNN] [--numero vYY.T.NNN.H] <commit>...
 montar.sh servico   [--plano] <tag-do-crm>             # no clone do serviço
@@ -35,7 +35,7 @@ Quem decide o modo é o estado, não a frase. Para versão principal (não hotfi
 sempre por `montar.sh montar --plano`:
 
 1. Acha a última principal `vYY.T.NNN` na alpha (as tags de hotfix ficam fora dela).
-2. Procura no campo Versão do YouTrack um valor `vYY.T.NNN` mais novo que essa tag (os
+2. Procura no campo Versão do WEB, no Engage, um valor `vYY.T.NNN` mais novo que essa tag (os
    `vue…` não contam).
    - **Existe** → a versão já foi preparada: `principal`, com **esse** número.
    - **Não existe** → `preparar` a próxima.
@@ -67,7 +67,7 @@ A versão vai para o insider toda segunda e toda quarta. O dia sai da data em qu
 - Principal: `vYY.T.NNN` — YY ano, T trimestre do **dia da subida** (1–4), NNN sequência
   de 3 dígitos no trimestre, recomeça em 001. É o que as tags v26.1–v26.4 seguem. Pedido em
   quinta, 31/12, sobe na segunda, 04/01: `v27.1.001`.
-- Versão já preparada no YouTrack: o número é o dela, não o da data. Preparada em 28/12
+- Versão já preparada no Engage: o número é o dela, não o da data. Preparada em 28/12
   como `v26.4.015` e tagueada em 05/01, ela sai `v26.4.015`.
 - Hotfix: `vYY.T.NNN.H` — H sequência sobre aquela principal, própria de cada repo; hotfix
   de vários repos no mesmo dia leva a mesma tag em todos (ver Serviço que sobe junto).
@@ -78,7 +78,7 @@ A versão vai para o insider toda segunda e toda quarta. O dia sai da data em qu
 ## Preparar a próxima versão de bugfix
 
 A versão sobe na segunda ou na quarta (ver Dias de subida). O preparo deixa tudo pronto antes. Invocar
-este modo é o pedido para o push do bump na alpha e para escrever no YouTrack: valor novo no
+este modo é o pedido para o push do bump na alpha e para escrever no Engage: valor novo no
 campo Versão, o campo Versão dos tickets e o ticket de versão.
 
 1. `montar.sh preparar --plano` e mostre o que ele imprime:
@@ -100,10 +100,13 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
 3. `montar.sh preparar` faz, nesta ordem:
    - commit `chore: bump versao para <versão>` no pom, sobre a ponta da alpha, e push
      (só fast-forward);
-   - cria o valor `<versão>` no campo Versão do YouTrack (bundle compartilhado);
-   - põe a versão nos tickets que entram;
-   - cria no PID o ticket "Versão - DD/MM" (DD/MM = o dia da subida, ver Dias de subida; na quarta, sem a seção App), com Type Rotina,
-     Responsável Hugo Freitas, Projeto "Release e CI/CD", Prioridade Urgente e o campo
+   - cria o valor `<versão>` no campo Versão do WEB e do PID no Engage (cada projeto tem o
+     seu). Criar valor exige admin do projeto: sem admin, o script sai com 5 dizendo em
+     quais projetos falta e não grava nenhum ticket. Peça a um admin do projeto que crie o
+     valor e rode de novo;
+   - põe a versão nos tickets que entram (ticket que já está nela não é tocado);
+   - cria no PID o ticket "Versão - DD/MM" (DD/MM = o dia da subida, ver Dias de subida; na quarta, sem a seção App), tipo tarefa,
+     Responsável Hugo Freitas, Projeto "Release e CI/CD", prioridade crítica e o campo
      Versão.
 
    Rodar de novo é seguro. Bump feito não se refaz, e ticket que já está na versão fica
@@ -115,7 +118,8 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    impactado. Não é o detalhe do commit. Exemplo: um LAT mexeu no filtro da listagem de
    contatos, então o item é "Listagens de contatos".
    Os tickets de "Outros ajustes" saem no WEB com Responsável Claude Bot (login
-   `Claude_Bot`; muda com `PREPARAR_RESPONSAVEL_OUTROS`), não com quem rodou.
+   `Claude_Bot`; muda com `PREPARAR_RESPONSAVEL_OUTROS`), não com quem rodou. Este passo
+   ainda grava pelo YouTrack, que recusa a conta (403): por ora, crie esses tickets à mão no Engage.
    1. Material: `REPO=<clone> python3 scripts/preparar.py --versao <versão>
       --outros-material [--manter ...] [--trocar ...] > material.json`. São os commits da
       versão, com assunto e arquivos, sem os que citam algum ticket. Commit que cita um
@@ -155,7 +159,7 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    título. Se o agrupamento mudou, o ticket com título que não existe mais sai como
    `SOBROU`: leve isso a quem acionou.
 
-**Sobra da versão anterior.** Entra também, de qualquer projeto e estado, todo ticket com a
+**Sobra da versão anterior.** Entra também, do WEB e em qualquer estado, todo ticket com a
 versão principal anterior no campo Versão (`vYY.T.NNN` ou `vueYY.T.NNN`) que **não** está
 Aprovado nem encerrado (Finalizado, Cancelado ou Done).
 
@@ -167,13 +171,15 @@ Esses tickets trocam a versão anterior pela nova sem A CONFIRMAR, mesmo os da l
 O plano mostra o motivo de cada um ("sobra da … (estado)").
 Ticket PID nunca troca de versão: cada versão tem o seu, criado para ela, mesmo aberto.
 
-**Quais tickets entram.** WEB e IN em "Apto para teste" ou "Aprovado" com commit no ramo de teste do
+**Quais tickets entram.** WEB (`PREPARAR_PROJETOS="WEB CX"` amplia) em "Apto para teste" ou "Aprovado",
+atualizados nos últimos 90 dias, com commit no ramo de teste do
 projeto que a última versão dele não tem, ou com PR aberto para esse ramo. O ramo de teste
-é `alpha`, ou `homolog` quando o projeto não tem alpha (ex.: for-whats). Os projetos vêm:
+é `alpha`; sem alpha, `development` ou `homolog` (ex.: for-whats); projeto que entra no `projetos.conf` e só tem `master` ou `main` usa esse (ex.: mailcenter). Os projetos vêm:
 - dos clones locais do workspace (irmãos do nectarcrm);
 - dos links do Bitbucket citados nos próprios tickets, já que o token não lista o workspace.
 
-Projeto sem clone só é lido pelos PRs e pela citação.
+Projeto sem clone só é lido pelos PRs e pela citação. IN segue no YouTrack, sem acesso: IN
+citado em commit ou PR sai como AVISO e fica fora da versão.
 
 O nectarcrm sempre entra. Os outros projetos seguem o `projetos.conf`:
 - `ramo=<branch>` na linha do projeto: a versão do serviço sai desse ramo, não do de teste.
@@ -185,7 +191,7 @@ O nectarcrm sempre entra. Os outros projetos seguem o `projetos.conf`:
 - `fora`: projeto que não sobe na segunda. O ticket só dele fica fora.
 
 O Vue (nectar-reloaded) é serviço como os outros: tag do CRM na ponta da alpha, sem
-branch de versão e sem prefixo `h`. No YouTrack, ticket do Vue vai no mesmo valor `vYY.T.NNN`
+branch de versão e sem prefixo `h`. No Engage, ticket do Vue vai no mesmo valor `vYY.T.NNN`
 do CRM; valor `vue…` não se cria mais. Ticket que entra na versão com `vue…` no campo
 troca para o `vYY.T.NNN` sem A CONFIRMAR, mesmo Aprovado: Vue e CRM saem sempre no
 mesmo número.
@@ -204,7 +210,7 @@ a cada rodada. Serviço que não sobe na App (ndesk, whatsapp-extension) fica se
 **Descrição do ticket de versão.** No preparo, a Insider sai com o crm e os serviços na
 versão nova. A App sai com a imagem do crm que está no insider hoje: a principal anterior
 com o hotfix mais recente já criado. A linha App do crm é sempre do script: toda rodada
-(preparo, montagem ou só o YouTrack) a refaz com o hotfix mais novo, mesmo já preenchida.
+(preparo, montagem ou só o Engage) a refaz com o hotfix mais novo, mesmo já preenchida.
 A linha Insider do crm e a de cada serviço levam o hotfix mais novo da versão, depois que ela
 foi montada. Serviço que não recebeu a tag da versão sai da Insider.
 O Vue sai como `Imagem do serviço Vue`, igual aos outros. A linha antiga `Vue: ...` some
@@ -224,18 +230,18 @@ Isso não é AVISO e não desmarca o serviço.
    `chore: bump versao para <versão>` no pom sobre a ponta da alpha e a tag nele.
    Dá push na tag e no bump na alpha, juntos (ver Publicar). Se o preparo já fez o bump
    (o pom da ponta já está na versão), não há commit novo: a tag vai na ponta.
-3. Em seguida, o script refaz a varredura do preparo no YouTrack com `--montagem`:
+3. Em seguida, o script refaz a varredura do preparo no Engage com `--montagem`:
    - põe na versão os tickets que ficaram aptos durante a semana;
    - refaz a linha App do ticket de versão com a versão que está no insider (a mais
      recente da principal anterior, com hotfix). Hotfix não mexe neste ticket: tem o PID dele (ver Hotfix).
 
-   Se sair `A CONFIRMAR` (saída 5), a tag já subiu. Resolva como no preparo e rode só o YouTrack:
+   Se sair `A CONFIRMAR` (saída 5), a tag já subiu. Resolva como no preparo e rode só o Engage:
    `REPO=<clone> python3 scripts/preparar.py --versao <versão> --montagem`.
    `SEM_YOUTRACK=1` pula esse passo.
 
    A semana pode ter trazido commits novos, e aí os Outros ajustes do preparo ficam
    desatualizados. Gere o material de novo com `--montagem` e refaça o agrupamento a partir
-   do anterior. Depois rode o YouTrack com `--outros <json>`. O material da montagem vai até
+   do anterior. Depois rode o `--outros <json>` (ainda pelo YouTrack, ver Outros ajustes). O material da montagem vai até
    a tag.
 4. Serviços: sempre, em toda principal. O `montar.sh principal` lista os serviços com commit
    desde a última versão (os "Candidatos a tag") e **para com saída 5 antes de criar qualquer
@@ -314,7 +320,8 @@ O talk é serviço como os outros: tag do CRM (ex.: `v26.4.015`), sem bump. Dife
    CI/CD, Urgente) com as imagens (App e Insider) e os tickets dos commits. Hotfix de mais
    de um repo no mesmo dia (CRM e Vue) cai no mesmo ticket do dia. **Nunca altera o ticket de
    versão "Versão - DD/MM" nem outro ticket antigo, a não ser que a pessoa peça.** Todo
-   pedido de hotfix tem o seu PID. `SEM_YOUTRACK=1` pula esse passo.
+   pedido de hotfix tem o seu PID. `SEM_YOUTRACK=1` pula esse passo. Este passo ainda fala
+   com o YouTrack: com o 403, sai AVISO e o PID do hotfix se cria à mão no Engage.
 5. **Conflito (saída 3):** o script desfaz tudo e lista os arquivos e os commits da
    alpha que mexem neles e a base não tem. Leve isso à pessoa: incluir a dependência
    ou desistir do commit é decisão dela. Não resolva conflito na mão sem ela escolher.
@@ -361,9 +368,12 @@ sairia numa branch de backup. Hotfix não promove.
 ## Erros comuns
 
 - Tag ou branch já existe → alguém montou antes; `git fetch --tags` e releia.
-- `HTTP 429` do Bitbucket → o script espera o `Retry-After` e tenta de novo (até 3 vezes). A lista de PRs abertos fica em cache 10 min em `$TMPDIR/montar-versao-bb`; `BB_CACHE_SEGUNDOS=0` desliga. Evite repetir `--plano` à toa: cada rodada varre os PRs de todos os projetos.
+- `HTTP 429` do Bitbucket ou do Engage → o script espera o `Retry-After` e tenta de novo (até 3 vezes). A lista de PRs abertos fica em cache 10 min em `$TMPDIR/montar-versao-bb`; `BB_CACHE_SEGUNDOS=0` desliga. Evite repetir `--plano` à toa: cada rodada varre os PRs de todos os projetos.
 - `refname ... is ambiguous` → há branch com nome de tag; o script usa `refs/tags/`.
 - Pedido de hotfix com commit que não está na alpha → recuse e explique.
-- `HTTP 400 ... isn't used for the Versão field` → busca pela versão antes de o valor
+- `HTTP 400 ... “vX” não existe em Versão.` → busca pela versão antes de o valor
   existir; o script já evita, então releia se mudou a consulta.
-- Saída 5 → há projeto ou ticket a confirmar; nada foi gravado no YouTrack.
+- Saída 5 → há projeto ou ticket a confirmar, ou o valor da versão falta num projeto e o
+  token não é admin dele; nenhum ticket foi gravado no Engage.
+- Credenciais do Engage: `ENGAGE_URL` e `ENGAGE_TOKEN_ARI` do ambiente, ou de
+  `~/.config/youtrack/env.engage`.

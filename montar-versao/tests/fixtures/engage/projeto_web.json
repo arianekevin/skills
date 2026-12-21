@@ -1,0 +1,324 @@
+{
+ "project": {
+  "id": "6b231391d2de693f938cc66d",
+  "key": "WEB",
+  "name": "Nectar WEB",
+  "description": null,
+  "estimateUnit": "horas",
+  "timeTracking": false,
+  "color": null,
+  "states": [
+   {
+    "id": "6b231391d2de693f938cc652",
+    "name": "Novo",
+    "category": "aberto",
+    "color": "#3b82f6",
+    "isDefault": true,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": true,
+    "requiredFields": []
+   },
+   {
+    "id": "6b231391d2de693f938cc651",
+    "name": "Em desenvolvimento",
+    "category": "em_andamento",
+    "color": "#f59e0b",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b231391d2de693f938cc64e",
+    "name": "Commit feito",
+    "category": "em_andamento",
+    "color": "#f59e0b",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b231391d2de693f938cc64c",
+    "name": "Apto para teste",
+    "category": "em_andamento",
+    "color": "#f59e0b",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": [
+     "campo:6b231393d2de693f938ccd94"
+    ]
+   },
+   {
+    "id": "6b231391d2de693f938cc649",
+    "name": "Em teste",
+    "category": "em_andamento",
+    "color": "#9a9a9a",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": [
+     "campo:6b231393d2de693f938ccd94",
+     "campo:6b231397d2de693f938cde9c"
+    ]
+   },
+   {
+    "id": "6b231391d2de693f938cc64b",
+    "name": "Aprovado",
+    "category": "em_andamento",
+    "color": "#f59e0b",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b231391d2de693f938cc654",
+    "name": "Reprovado",
+    "category": "em_andamento",
+    "color": "#ef4444",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b231391d2de693f938cc653",
+    "name": "Pausado",
+    "category": "em_andamento",
+    "color": "#ef4444",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b231391d2de693f938cc64a",
+    "name": "Aguardando resposta",
+    "category": "em_andamento",
+    "color": "#ef4444",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b231391d2de693f938cc64d",
+    "name": "Cancelado",
+    "category": "cancelado",
+    "color": "#9a9a9a",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b231391d2de693f938cc64f",
+    "name": "Duplicado",
+    "category": "cancelado",
+    "color": "#9a9a9a",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b231391d2de693f938cc650",
+    "name": "Finalizado",
+    "category": "resolvido",
+    "color": "#22c55e",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": true,
+    "requiredFields": []
+   }
+  ],
+  "fields": [
+   {
+    "id": "6b231392d2de693f938cc6d1",
+    "name": "Projeto",
+    "kind": "enum",
+    "options": [
+     {
+      "id": "6b231392d2de693f938cc6de",
+      "name": "BugFix e Melhorias",
+      "color": null
+     }
+    ]
+   },
+   {
+    "id": "6b231393d2de693f938ccd94",
+    "name": "Ambiente de Teste",
+    "kind": "enum",
+    "options": [
+     {
+      "id": "6b231393d2de693f938ccd9c",
+      "name": "Alpha",
+      "color": null
+     },
+     {
+      "id": "6b231393d2de693f938ccd9d",
+      "name": "Beta",
+      "color": null
+     }
+    ]
+   },
+   {
+    "id": "6b231396d2de693f938cd9da",
+    "name": "Versão",
+    "kind": "versao",
+    "options": [
+     {
+      "id": "6b231396d2de693f938cdb46",
+      "name": "vue26.4.013",
+      "color": null
+     },
+     {
+      "id": "6b231396d2de693f938cdb47",
+      "name": "v26.4.013",
+      "color": null
+     },
+     {
+      "id": "6b231396d2de693f938cdb48",
+      "name": "vue26.4.014",
+      "color": null
+     },
+     {
+      "id": "6b231396d2de693f938cdb49",
+      "name": "v26.4.014",
+      "color": null
+     },
+     {
+      "id": "6b231396d2de693f938cdb4a",
+      "name": "v26.4.015",
+      "color": null
+     },
+     {
+      "id": "6b231396d2de693f938cdb4b",
+      "name": "v26.4.016",
+      "color": null
+     }
+    ]
+   }
+  ],
+  "blockedTransitions": [],
+  "requiredOnResolve": [],
+  "issueTemplates": [],
+  "issueTypes": [
+   {
+    "id": "bug",
+    "name": null,
+    "color": "red",
+    "position": 1,
+    "builtin": true,
+    "archived": false,
+    "isDefault": true
+   },
+   {
+    "id": "tarefa",
+    "name": null,
+    "color": "gray",
+    "position": 2,
+    "builtin": true,
+    "archived": false
+   }
+  ],
+  "priorities": [
+   {
+    "id": "critica",
+    "name": null,
+    "color": "red",
+    "position": 0,
+    "builtin": true,
+    "archived": false
+   },
+   {
+    "id": "alta",
+    "name": null,
+    "color": "amber",
+    "position": 1,
+    "builtin": true,
+    "archived": false
+   },
+   {
+    "id": "normal",
+    "name": null,
+    "color": "gray",
+    "position": 2,
+    "builtin": true,
+    "archived": false
+   },
+   {
+    "id": "baixa",
+    "name": null,
+    "color": "gray",
+    "position": 3,
+    "builtin": true,
+    "archived": false
+   }
+  ]
+ },
+ "people": [
+  {
+   "id": "6a2065320023637f0acf3ebb",
+   "name": "Pessoa 1",
+   "email": "pessoa1@exemplo.com.br",
+   "avatarUrl": null,
+   "projectRole": "maintainer"
+  },
+  {
+   "id": "6a1f1fd30023637f0a5857aa",
+   "name": "Pessoa 2",
+   "email": "pessoa2@exemplo.com.br",
+   "avatarUrl": null,
+   "projectRole": "maintainer"
+  },
+  {
+   "id": "6b0f6d90ba28e44feb156c79",
+   "name": "Pessoa 3",
+   "email": "pessoa3@exemplo.com.br",
+   "avatarUrl": null,
+   "projectRole": "maintainer"
+  },
+  {
+   "id": "69e0ea5706afd15e775d0089",
+   "name": "Pessoa 4",
+   "email": "pessoa4@exemplo.com.br",
+   "avatarUrl": null,
+   "projectRole": "maintainer"
+  },
+  {
+   "id": "69c182a54da3bad9ef2303a8",
+   "name": "Hugo Freitas",
+   "email": "hugo.freitas@example.com",
+   "avatarUrl": null,
+   "projectRole": "admin"
+  }
+ ],
+ "access": "editor",
+ "myRole": "maintainer",
+ "can": {
+  "comment": true,
+  "create": true,
+  "editOwn": true,
+  "editAll": true,
+  "deleteIssue": false,
+  "configure": false,
+  "manageAccess": false
+ },
+ "trackerAdmin": false,
+ "canConfigure": false
+}

@@ -1,0 +1,277 @@
+{
+ "project": {
+  "id": "6b22b293348959df0fdec092",
+  "key": "FI",
+  "name": "Ferramentas Internas",
+  "description": null,
+  "estimateUnit": "horas",
+  "timeTracking": false,
+  "color": null,
+  "states": [
+   {
+    "id": "6b22b293348959df0fdec078",
+    "name": "Novo",
+    "category": "aberto",
+    "color": "#3b82f6",
+    "isDefault": true,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": true,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec077",
+    "name": "Em desenvolvimento",
+    "category": "em_andamento",
+    "color": "#f59e0b",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec074",
+    "name": "Commit feito",
+    "category": "em_andamento",
+    "color": "#f59e0b",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec072",
+    "name": "Apto para teste",
+    "category": "em_andamento",
+    "color": "#f59e0b",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec06f",
+    "name": "Em teste",
+    "category": "em_andamento",
+    "color": "#9a9a9a",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec071",
+    "name": "Aprovado",
+    "category": "em_andamento",
+    "color": "#f59e0b",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec07a",
+    "name": "Reprovado",
+    "category": "em_andamento",
+    "color": "#ef4444",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec079",
+    "name": "Pausado",
+    "category": "em_andamento",
+    "color": "#ef4444",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec070",
+    "name": "Aguardando resposta",
+    "category": "em_andamento",
+    "color": "#ef4444",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec073",
+    "name": "Cancelado",
+    "category": "cancelado",
+    "color": "#9a9a9a",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec075",
+    "name": "Duplicado",
+    "category": "cancelado",
+    "color": "#9a9a9a",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": false,
+    "requiredFields": []
+   },
+   {
+    "id": "6b22b293348959df0fdec076",
+    "name": "Finalizado",
+    "category": "resolvido",
+    "color": "#22c55e",
+    "isDefault": false,
+    "archived": false,
+    "archivedAt": null,
+    "fixed": true,
+    "requiredFields": []
+   }
+  ],
+  "fields": [
+   {
+    "id": "6b22b293348959df0fdec0f5",
+    "name": "Ferramenta",
+    "kind": "enum",
+    "options": [
+     {
+      "id": "6b22b293348959df0fdec0fb",
+      "name": "Backoffice CRM",
+      "color": null
+     },
+     {
+      "id": "6b22b293348959df0fdec0fc",
+      "name": "Backoffice Talk+",
+      "color": null
+     }
+    ]
+   }
+  ],
+  "blockedTransitions": [],
+  "requiredOnResolve": [],
+  "issueTemplates": [],
+  "issueTypes": [
+   {
+    "id": "bug",
+    "name": null,
+    "color": "red",
+    "position": 1,
+    "builtin": true,
+    "archived": false
+   },
+   {
+    "id": "tarefa",
+    "name": null,
+    "color": "gray",
+    "position": 2,
+    "builtin": true,
+    "archived": false
+   },
+   {
+    "id": "duvida",
+    "name": null,
+    "color": "sky",
+    "position": 3,
+    "builtin": true,
+    "archived": false
+   }
+  ],
+  "priorities": [
+   {
+    "id": "critica",
+    "name": null,
+    "color": "red",
+    "position": 0,
+    "builtin": true,
+    "archived": false
+   },
+   {
+    "id": "alta",
+    "name": null,
+    "color": "amber",
+    "position": 1,
+    "builtin": true,
+    "archived": false
+   },
+   {
+    "id": "normal",
+    "name": null,
+    "color": "gray",
+    "position": 2,
+    "builtin": true,
+    "archived": false
+   },
+   {
+    "id": "baixa",
+    "name": null,
+    "color": "gray",
+    "position": 3,
+    "builtin": true,
+    "archived": false
+   }
+  ]
+ },
+ "people": [
+  {
+   "id": "69e0ea5706afd15e775d00d4",
+   "name": "Pessoa 15",
+   "email": "pessoa15@exemplo.com.br",
+   "avatarUrl": null,
+   "projectRole": "maintainer"
+  },
+  {
+   "id": "6a2065320023637f0acf3ebb",
+   "name": "Pessoa 1",
+   "email": "pessoa1@exemplo.com.br",
+   "avatarUrl": null,
+   "projectRole": "editor"
+  },
+  {
+   "id": "6a1f1fd30023637f0a5857aa",
+   "name": "Pessoa 2",
+   "email": "pessoa2@exemplo.com.br",
+   "avatarUrl": null,
+   "projectRole": "maintainer"
+  },
+  {
+   "id": "6b0f6d90ba28e44feb156c79",
+   "name": "Pessoa 3",
+   "email": "pessoa3@exemplo.com.br",
+   "avatarUrl": null,
+   "projectRole": "maintainer"
+  },
+  {
+   "id": "69c182a54da3bad9ef2303a8",
+   "name": "Hugo Freitas",
+   "email": "hugo.freitas@example.com",
+   "avatarUrl": null,
+   "projectRole": "admin"
+  }
+ ],
+ "access": "editor",
+ "myRole": "maintainer",
+ "can": {
+  "comment": true,
+  "create": true,
+  "editOwn": true,
+  "editAll": true,
+  "deleteIssue": false,
+  "configure": false,
+  "manageAccess": false
+ },
+ "trackerAdmin": false,
+ "canConfigure": false
+}

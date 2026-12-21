@@ -1,0 +1,292 @@
+{
+ "issues": [
+  {
+   "id": "6b242b118287f5885b09bb49",
+   "key": "WEB-31101",
+   "number": 31101,
+   "title": "Ticket de exemplo 31101",
+   "type": "bug",
+   "priority": "normal",
+   "state": {
+    "id": "6b231391d2de693f938cc64a",
+    "name": "Aguardando resposta",
+    "category": "em_andamento",
+    "color": "#ef4444"
+   },
+   "assignee": {
+    "id": "6b0f6d90ba28e44feb156c79",
+    "name": "Pessoa 3",
+    "email": "pessoa3@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "createdBy": {
+    "id": "69e0ea5706afd15e775d00b6",
+    "name": "Pessoa 8",
+    "email": "pessoa8@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "sprint": null,
+   "tags": [
+    {
+     "id": "6afcb57685f166f4ff76f7d9",
+     "name": "Aguardando produto",
+     "color": "#b8a4ed"
+    }
+   ],
+   "estimateMinutes": null,
+   "points": null,
+   "startsOn": null,
+   "dueOn": null,
+   "rank": 5253120,
+   "createdAt": "2026-12-17T18:33:53.514Z",
+   "updatedAt": "2026-12-18T22:39:57.398Z",
+   "closedAt": null,
+   "sla": {
+    "due": "2027-01-28",
+    "workdaysLeft": 28,
+    "overdue": false
+   },
+   "canEdit": true,
+   "canTransition": true,
+   "canLogTime": true,
+   "epic": null,
+   "fieldValues": [
+    {
+     "id": "6b231396d2de693f938cd9da",
+     "name": "Versão",
+     "kind": "versao",
+     "value": "v26.4.016"
+    }
+   ]
+  },
+  {
+   "id": "6b25899215cc2b197a2a8682",
+   "key": "WEB-31144",
+   "number": 31144,
+   "title": "Ticket de exemplo 31144",
+   "type": "bug",
+   "priority": "alta",
+   "state": {
+    "id": "6b231391d2de693f938cc652",
+    "name": "Novo",
+    "category": "aberto",
+    "color": "#3b82f6"
+   },
+   "assignee": null,
+   "createdBy": {
+    "id": "6a2800940023637f0aed5c35",
+    "name": "Pessoa 5",
+    "email": "pessoa5@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "sprint": null,
+   "tags": [
+    {
+     "id": "6b0f6d90ba28e44feb156c5d",
+     "name": "Backend Issue",
+     "color": "#b8a4ed"
+    }
+   ],
+   "estimateMinutes": null,
+   "points": null,
+   "startsOn": null,
+   "dueOn": null,
+   "rank": 5284864,
+   "createdAt": "2026-12-18T19:29:22.539Z",
+   "updatedAt": "2026-12-18T19:29:42.674Z",
+   "closedAt": null,
+   "sla": {
+    "due": "2027-01-15",
+    "workdaysLeft": 19,
+    "overdue": false
+   },
+   "canEdit": true,
+   "canTransition": true,
+   "canLogTime": true,
+   "epic": null,
+   "fieldValues": [
+    {
+     "id": "6b231396d2de693f938cd9da",
+     "name": "Versão",
+     "kind": "versao",
+     "value": "v26.4.016"
+    }
+   ]
+  },
+  {
+   "id": "6b2313d8d2de693f938cee40",
+   "key": "WEB-23087",
+   "number": 23087,
+   "title": "Ticket de exemplo 23087",
+   "type": "bug",
+   "priority": "critica",
+   "state": {
+    "id": "6b231391d2de693f938cc64a",
+    "name": "Aguardando resposta",
+    "category": "em_andamento",
+    "color": "#ef4444"
+   },
+   "assignee": {
+    "id": "6a1f1fd30023637f0a5857aa",
+    "name": "Pessoa 2",
+    "email": "pessoa2@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "createdBy": {
+    "id": "69e0ea5706afd15e775d00b6",
+    "name": "Pessoa 8",
+    "email": "pessoa8@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "sprint": null,
+   "tags": [
+    {
+     "id": "6b1175b07ed4924c3e965322",
+     "name": "agente tentou",
+     "color": "#b8a4ed"
+    },
+    {
+     "id": "6afcb56f85f166f4ff76f5d6",
+     "name": "Aguardando Dev",
+     "color": "#b8a4ed"
+    }
+   ],
+   "estimateMinutes": null,
+   "points": 0.5,
+   "startsOn": null,
+   "dueOn": null,
+   "rank": 5223424,
+   "createdAt": "2026-12-15T19:37:45.639Z",
+   "updatedAt": "2026-12-18T18:43:06.413Z",
+   "closedAt": null,
+   "sla": {
+    "due": "2026-12-22",
+    "workdaysLeft": 1,
+    "overdue": false
+   },
+   "canEdit": true,
+   "canTransition": true,
+   "canLogTime": true,
+   "epic": null,
+   "fieldValues": [
+    {
+     "id": "6b231396d2de693f938cd9da",
+     "name": "Versão",
+     "kind": "versao",
+     "value": "v26.4.016"
+    }
+   ]
+  },
+  {
+   "id": "6b23144ad2de693f938d1dff",
+   "key": "WEB-23023",
+   "number": 23023,
+   "title": "Ticket de exemplo 23023",
+   "type": "bug",
+   "priority": "alta",
+   "state": {
+    "id": "6b231391d2de693f938cc650",
+    "name": "Finalizado",
+    "category": "resolvido",
+    "color": "#22c55e"
+   },
+   "assignee": null,
+   "createdBy": {
+    "id": "6a639c450023637f0af58990",
+    "name": "Pessoa 14",
+    "email": "pessoa14@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "sprint": null,
+   "tags": [
+    {
+     "id": "6b1175b07ed4924c3e965322",
+     "name": "agente tentou",
+     "color": "#b8a4ed"
+    }
+   ],
+   "estimateMinutes": null,
+   "points": 0.5,
+   "startsOn": null,
+   "dueOn": null,
+   "rank": 5148672,
+   "createdAt": "2026-12-10T17:36:59.878Z",
+   "updatedAt": "2026-12-18T18:12:22.100Z",
+   "closedAt": "2026-12-18T18:12:22.100Z",
+   "sla": {
+    "due": "2027-01-07",
+    "workdaysLeft": 13,
+    "overdue": false
+   },
+   "canEdit": true,
+   "canTransition": true,
+   "canLogTime": true,
+   "epic": null,
+   "fieldValues": [
+    {
+     "id": "6b231396d2de693f938cd9da",
+     "name": "Versão",
+     "kind": "versao",
+     "value": "v26.4.016"
+    }
+   ]
+  },
+  {
+   "id": "6b242ed58287f5885b0b2f77",
+   "key": "WEB-31102",
+   "number": 31102,
+   "title": "Ticket de exemplo 31102",
+   "type": "bug",
+   "priority": "normal",
+   "state": {
+    "id": "6b231391d2de693f938cc64b",
+    "name": "Aprovado",
+    "category": "em_andamento",
+    "color": "#f59e0b"
+   },
+   "assignee": {
+    "id": "6b0f6d90ba28e44feb156c79",
+    "name": "Pessoa 3",
+    "email": "pessoa3@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "createdBy": {
+    "id": "69e0ea5706afd15e775d00b6",
+    "name": "Pessoa 8",
+    "email": "pessoa8@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "sprint": null,
+   "tags": [],
+   "estimateMinutes": null,
+   "points": null,
+   "startsOn": null,
+   "dueOn": null,
+   "rank": 5254144,
+   "createdAt": "2026-12-17T18:49:57.805Z",
+   "updatedAt": "2026-12-18T17:21:18.522Z",
+   "closedAt": null,
+   "sla": {
+    "due": "2027-01-28",
+    "workdaysLeft": 28,
+    "overdue": false
+   },
+   "canEdit": true,
+   "canTransition": true,
+   "canLogTime": true,
+   "epic": null,
+   "fieldValues": [
+    {
+     "id": "6b231396d2de693f938cd9da",
+     "name": "Versão",
+     "kind": "versao",
+     "value": "v26.4.016"
+    }
+   ]
+  }
+ ],
+ "total": 5,
+ "pagina": 1,
+ "limite": 200,
+ "sortedByQuery": false
+}

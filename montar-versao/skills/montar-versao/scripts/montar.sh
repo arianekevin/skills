@@ -8,7 +8,7 @@
 #   montar.sh promover  [--plano] <tag-principal>
 #
 # Preparar: calcula a próxima principal, faz o bump do pom na alpha (push, sem tag) e chama
-# preparar.py: valor no campo Versão do YouTrack, tickets aptos do backend e ticket de versão.
+# preparar.py: valor no campo Versão do Engage, tickets aptos do backend e ticket de versão.
 # Principal: commit "chore: bump versao" no pom sobre a ponta da origin/alpha, com a tag;
 # sobe a tag e o bump na alpha juntos. Se o preparo já fez o bump, só põe a tag na ponta.
 # Depois, preparar.py --montagem acerta tickets e ticket de versão.
@@ -22,7 +22,7 @@
 # para a tag nova e master para a principal anterior (nunca hotfix), só por fast-forward.
 #
 # Saída: 0 ok · 2 uso/validação · 3 conflito no cherry-pick (nada fica criado) ·
-#        4 falha de API do YouTrack/Bitbucket · 5 projeto ou ticket a confirmar (nada gravado no YouTrack) ·
+#        4 falha de API do Engage/Bitbucket · 5 projeto ou ticket a confirmar (nada gravado no Engage) ·
 #        6 master ou insider não é fast-forward (a branch divergente fica como está).
 set -euo pipefail
 
@@ -150,17 +150,17 @@ promover() {
 case $modo in
 montar)
   [ ${#args[@]} -eq 0 ] || erro "montar decide sozinho entre preparar e principal; não recebe argumentos"
-  [ -z "${SEM_YOUTRACK:-}" ] || erro "montar precisa do YouTrack para decidir; use preparar ou principal"
+  [ -z "${SEM_YOUTRACK:-}" ] || erro "montar precisa do Engage para decidir; use preparar ou principal"
   ultima=$(ultima_principal_na_alpha)
   preparada=$(versao_preparada) || exit $?
   echo "Última principal na ${ALPHA#origin/}: ${ultima:-nenhuma}"
   pl=(); [ $plano = 1 ] && pl=(--plano)
   if [ -n "$preparada" ]; then
-    echo "No YouTrack: $preparada já preparada → montar a tag"
+    echo "No Engage: $preparada já preparada → montar a tag"
     echo
     exec bash "$0" principal ${pl[@]+"${pl[@]}"}
   fi
-  echo "No YouTrack: nenhuma versão depois de ${ultima:-nenhuma} → preparar a próxima"
+  echo "No Engage: nenhuma versão depois de ${ultima:-nenhuma} → preparar a próxima"
   echo
   exec bash "$0" preparar ${pl[@]+"${pl[@]}"}
   ;;
@@ -301,7 +301,7 @@ principal)
     IFS=$'\t' read -r _ _ ramo clone _ <<<"$linha"
     REPO="$clone" ALPHA="$ramo" bash "$AQUI/montar.sh" servico "$nova" || echo "ERRO: serviço $s falhou (exit $?)" >&2
   done
-  # YouTrack: tickets que ficaram aptos na semana e a linha App do ticket de versão.
+  # Engage: tickets que ficaram aptos na semana e a linha App do ticket de versão.
   [ -n "${SEM_YOUTRACK:-}" ] || { echo; REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --montagem ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER} ${OUTROS:+--outros $OUTROS}; }
   ;;
 
@@ -446,7 +446,7 @@ servico)
 *)
   sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
   echo
-  echo "  montar.sh montar [--plano]   versão já no YouTrack depois da última tag da alpha → principal; senão → preparar"
+  echo "  montar.sh montar [--plano]   versão já no Engage depois da última tag da alpha → principal; senão → preparar"
   echo "  montar.sh hotfix --app ...   base = principal em que a origin/master está (a linha do app)"
   exit 2
   ;;

@@ -1,0 +1,208 @@
+{
+ "issues": [
+  {
+   "id": "6b2599ba15cc2b197a3023fc",
+   "key": "WEB-31149",
+   "number": 31149,
+   "title": "Ticket de exemplo 31149",
+   "type": "bug",
+   "priority": "baixa",
+   "state": {
+    "id": "6b231391d2de693f938cc64c",
+    "name": "Apto para teste",
+    "category": "em_andamento",
+    "color": "#f59e0b"
+   },
+   "assignee": {
+    "id": "6b0f6d90ba28e44feb156c79",
+    "name": "Pessoa 3",
+    "email": "pessoa3@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "createdBy": {
+    "id": "6a2800940023637f0aed5c35",
+    "name": "Pessoa 5",
+    "email": "pessoa5@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "sprint": null,
+   "tags": [],
+   "estimateMinutes": null,
+   "points": null,
+   "startsOn": null,
+   "dueOn": null,
+   "rank": 5289984,
+   "createdAt": "2026-12-18T20:38:18.712Z",
+   "updatedAt": "2026-12-20T22:08:44.276Z",
+   "closedAt": null,
+   "sla": null,
+   "canEdit": true,
+   "canTransition": true,
+   "canLogTime": true,
+   "epic": null,
+   "fieldValues": []
+  },
+  {
+   "id": "6b242ed58287f5885b0b2f77",
+   "key": "WEB-31102",
+   "number": 31102,
+   "title": "Ticket de exemplo 31102",
+   "type": "bug",
+   "priority": "normal",
+   "state": {
+    "id": "6b231391d2de693f938cc64b",
+    "name": "Aprovado",
+    "category": "em_andamento",
+    "color": "#f59e0b"
+   },
+   "assignee": {
+    "id": "6b0f6d90ba28e44feb156c79",
+    "name": "Pessoa 3",
+    "email": "pessoa3@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "createdBy": {
+    "id": "69e0ea5706afd15e775d00b6",
+    "name": "Pessoa 8",
+    "email": "pessoa8@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "sprint": null,
+   "tags": [],
+   "estimateMinutes": null,
+   "points": null,
+   "startsOn": null,
+   "dueOn": null,
+   "rank": 5254144,
+   "createdAt": "2026-12-17T18:49:57.805Z",
+   "updatedAt": "2026-12-18T17:21:18.522Z",
+   "closedAt": null,
+   "sla": {
+    "due": "2027-01-28",
+    "workdaysLeft": 28,
+    "overdue": false
+   },
+   "canEdit": true,
+   "canTransition": true,
+   "canLogTime": true,
+   "epic": null,
+   "fieldValues": [
+    {
+     "id": "6b231396d2de693f938cd9da",
+     "name": "Versão",
+     "kind": "versao",
+     "value": "v26.4.016"
+    }
+   ]
+  },
+  {
+   "id": "6b233245d2de693f93968a4b",
+   "key": "WEB-19833",
+   "number": 19833,
+   "title": "Ticket de exemplo 19833",
+   "type": "bug",
+   "priority": "alta",
+   "state": {
+    "id": "6b231391d2de693f938cc64b",
+    "name": "Aprovado",
+    "category": "em_andamento",
+    "color": "#f59e0b"
+   },
+   "assignee": {
+    "id": "6b22b3df348959df0fdf6cad",
+    "name": "Pessoa 16",
+    "email": "pessoa16@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "createdBy": {
+    "id": "6a26af2c0023637f0a6c6a5d",
+    "name": "Pessoa 17",
+    "email": "pessoa17@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "sprint": {
+    "id": "6b231397d2de693f938cdfaf",
+    "nome": "S2-042026"
+   },
+   "tags": [],
+   "estimateMinutes": null,
+   "points": 0.5,
+   "startsOn": null,
+   "dueOn": null,
+   "rank": 1163264,
+   "createdAt": "2026-04-16T19:28:33.086Z",
+   "updatedAt": "2026-12-16T14:11:42.895Z",
+   "closedAt": null,
+   "sla": {
+    "due": "2026-05-14",
+    "workdaysLeft": -157,
+    "overdue": true
+   },
+   "canEdit": true,
+   "canTransition": true,
+   "canLogTime": true,
+   "epic": null,
+   "fieldValues": [
+    {
+     "id": "6b231396d2de693f938cd9da",
+     "name": "Versão",
+     "kind": "versao",
+     "value": "v26.2.002"
+    }
+   ]
+  },
+  {
+   "id": "6b2315d2d2de693f938dc877",
+   "key": "WEB-22851",
+   "number": 22851,
+   "title": "Ticket de exemplo 22851",
+   "type": "tarefa",
+   "priority": "alta",
+   "state": {
+    "id": "6b231391d2de693f938cc64b",
+    "name": "Aprovado",
+    "category": "em_andamento",
+    "color": "#f59e0b"
+   },
+   "assignee": {
+    "id": "69c3cca04da3bad9efda6561",
+    "name": "Pessoa 12",
+    "email": "pessoa12@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "createdBy": {
+    "id": "6a75c1500023637f0ab55ede",
+    "name": "Pessoa 18",
+    "email": "pessoa18@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "sprint": null,
+   "tags": [],
+   "estimateMinutes": null,
+   "points": 0.5,
+   "startsOn": null,
+   "dueOn": null,
+   "rank": 4980736,
+   "createdAt": "2026-12-03T18:52:30.287Z",
+   "updatedAt": "2026-12-16T14:08:40.970Z",
+   "closedAt": null,
+   "sla": null,
+   "canEdit": true,
+   "canTransition": true,
+   "canLogTime": true,
+   "epic": null,
+   "fieldValues": [
+    {
+     "id": "6b231396d2de693f938cd9da",
+     "name": "Versão",
+     "kind": "versao",
+     "value": "vue26.4.013"
+    }
+   ]
+  }
+ ],
+ "total": 4,
+ "pagina": 1,
+ "limite": 200,
+ "sortedByQuery": false
+}

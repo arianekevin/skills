@@ -1,0 +1,60 @@
+{
+ "issues": [
+  {
+   "id": "6b22a0e325785e393720f9d2",
+   "key": "PID-2395",
+   "number": 2395,
+   "title": "Versão - 16/12",
+   "type": "tarefa",
+   "priority": "critica",
+   "state": {
+    "id": "6b243877cc72d279d7bcee32",
+    "name": "Finalizado",
+    "category": "resolvido",
+    "color": "#22c55e"
+   },
+   "assignee": {
+    "id": "69c182a54da3bad9ef2303a8",
+    "name": "Hugo Freitas",
+    "email": "hugo.freitas@example.com",
+    "avatarUrl": null
+   },
+   "createdBy": {
+    "id": "6a1f1fd30023637f0a5857aa",
+    "name": "Pessoa 2",
+    "email": "pessoa2@exemplo.com.br",
+    "avatarUrl": null
+   },
+   "sprint": {
+    "id": "6b22d3ee348959df0feb95d9",
+    "nome": "S2-122026"
+   },
+   "tags": [],
+   "estimateMinutes": 40,
+   "points": null,
+   "startsOn": null,
+   "dueOn": null,
+   "rank": 2317312,
+   "createdAt": "2026-12-16T14:31:42.265Z",
+   "updatedAt": "2026-12-17T19:59:24.058Z",
+   "closedAt": "2026-12-16T23:04:19.007Z",
+   "sla": null,
+   "canEdit": true,
+   "canTransition": true,
+   "canLogTime": true,
+   "epic": null,
+   "fieldValues": [
+    {
+     "id": "6b229fe825785e39371fd28d",
+     "name": "Versão",
+     "kind": "versao",
+     "value": "v26.4.016"
+    }
+   ]
+  }
+ ],
+ "total": 1,
+ "pagina": 1,
+ "limite": 5,
+ "sortedByQuery": false
+}
