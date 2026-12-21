@@ -59,7 +59,7 @@ dias_ate_a_subida() {
 dia_da_subida() { local n; n=$(dias_ate_a_subida); date -v+"${n}"d +%F 2>/dev/null || date -d "+$n days" +%F; }
 formatar_data() { date -j -f %Y-%m-%d "$1" "+$2" 2>/dev/null || date -d "$1" "+$2"; }
 subida_e_quarta() {
-  if [ -z "${SEM_YOUTRACK:-}" ]; then
+  if [ -z "${SEM_ENGAGE:-}" ]; then
     [ "$(REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$1" --subida | cut -f1)" = quarta ]
   else
     [ "$(formatar_data "$(dia_da_subida)" %u)" = 3 ]
@@ -90,7 +90,7 @@ ultima_principal_na_alpha() {
 }
 
 versao_preparada() {
-  [ -z "${SEM_YOUTRACK:-}" ] || return 0
+  [ -z "${SEM_ENGAGE:-}" ] || return 0
   local ultima; ultima=$(ultima_principal_na_alpha)
   REPO="$REPO" python3 "$AQUI/preparar.py" --versao "${ultima:-v00.1.000}" --preparada
 }
@@ -150,7 +150,7 @@ promover() {
 case $modo in
 montar)
   [ ${#args[@]} -eq 0 ] || erro "montar decide sozinho entre preparar e principal; não recebe argumentos"
-  [ -z "${SEM_YOUTRACK:-}" ] || erro "montar precisa do Engage para decidir; use preparar ou principal"
+  [ -z "${SEM_ENGAGE:-}" ] || erro "montar precisa do Engage para decidir; use preparar ou principal"
   ultima=$(ultima_principal_na_alpha)
   preparada=$(versao_preparada) || exit $?
   echo "Última principal na ${ALPHA#origin/}: ${ultima:-nenhuma}"
@@ -241,7 +241,7 @@ principal)
     echo "Pom:              já em $versao_pom (preparo fez o bump); a tag vai na ponta"
   fi
   candidatos=""
-  if [ -z "${SEM_YOUTRACK:-}" ]; then
+  if [ -z "${SEM_ENGAGE:-}" ]; then
     candidatos=$(REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --candidatos) || exit $?
   fi
   if [ -n "$candidatos" ]; then
@@ -302,7 +302,7 @@ principal)
     REPO="$clone" ALPHA="$ramo" bash "$AQUI/montar.sh" servico "$nova" || echo "ERRO: serviço $s falhou (exit $?)" >&2
   done
   # Engage: tickets que ficaram aptos na semana e a linha App do ticket de versão.
-  [ -n "${SEM_YOUTRACK:-}" ] || { echo; REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --montagem ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER} ${OUTROS:+--outros $OUTROS}; }
+  [ -n "${SEM_ENGAGE:-}" ] || { echo; REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --montagem ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER} ${OUTROS:+--outros $OUTROS}; }
   ;;
 
 hotfix)
@@ -393,7 +393,7 @@ hotfix)
 
   git push -q origin "refs/heads/$branch" "refs/tags/$nova"
   echo "Pronto: branch $branch e tag $nova no origin (worktree $wt)"
-  if [ -z "${SEM_YOUTRACK:-}" ]; then
+  if [ -z "${SEM_ENGAGE:-}" ]; then
     mais_recente=$(versoes | grep -E "$RE_PRINCIPAL" | tail -1)
     ambiente=insider
     { [ $linha_app = 1 ] || [ "$principal" != "$mais_recente" ]; } && ambiente=app

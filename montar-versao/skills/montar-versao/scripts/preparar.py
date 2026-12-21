@@ -31,11 +31,10 @@ import argparse, base64, datetime, hashlib, json, os, re, subprocess, sys, tempf
 
 import tracker_engage as engage
 
-YT = os.environ.get("YOUTRACK_URL", "https://nectar.myjetbrains.com/youtrack").rstrip("/")
 BB = "https://api.bitbucket.org/2.0/repositories"
 PROJETOS_ENGAGE = tuple(os.environ.get("PREPARAR_PROJETOS", "WEB").replace(",", " ").split())
-PROJETOS_SO_NO_YOUTRACK = ("IN",)
-PROJETOS = PROJETOS_ENGAGE + tuple(k for k in PROJETOS_SO_NO_YOUTRACK if k not in PROJETOS_ENGAGE)
+PROJETOS_FORA_DO_ENGAGE = ("IN",)
+PROJETOS = PROJETOS_ENGAGE + tuple(k for k in PROJETOS_FORA_DO_ENGAGE if k not in PROJETOS_ENGAGE)
 PROJETO_DA_VERSAO = "PID"
 DIAS_DE_APTO = 90
 ESTADO = "Apto para teste"
@@ -47,6 +46,8 @@ PID_TIPO, PID_PRIORIDADE, PID_CAMPOS = "tarefa", "critica", {"Projeto": "Release
 OUTROS_LIMITE = int(os.environ.get("OUTROS_LIMITE", "8"))  # itens num ticket que junta seções
 RESPONSAVEL = os.environ.get("PREPARAR_RESPONSAVEL", "Hugo_Freitas")
 RESPONSAVEL_OUTROS = os.environ.get("PREPARAR_RESPONSAVEL_OUTROS", "Claude_Bot")
+PROJETO_DOS_OUTROS, OUTROS_TIPO, OUTROS_PRIORIDADE = "WEB", "bug", "baixa"
+OUTROS_CAMPOS = {"Ambiente de Teste": "Alpha"}
 RE_VERSAO = re.compile(r"^v\d{2}\.[1-4]\.\d{3}$")
 RE_BACKEND = re.compile(r"^v\d{2}\.[1-4]\.\d{3}(\.\d+)?$")  # o que a troca automática pode sobrescrever
 RE_SOLTA = re.compile(r"^v\d{2}\.[1-4]\.\d{1,3}(\.\d+)?$")
@@ -114,12 +115,6 @@ def http(url, method="GET", body=None, auth=None):
                 time.sleep(espera)
                 continue
             erro(f"{method} {url.split('?')[0]} → HTTP {e.code}: {e.read()[:300].decode(errors='replace')}", 4)
-
-
-def yt(path, params=None, method="GET", body=None):
-    token = os.environ.get("YOUTRACK_API_TOKEN") or erro("YOUTRACK_API_TOKEN não está no ambiente")
-    url = f"{YT}/api/{path}" + (f"?{urllib.parse.urlencode(params)}" if params else "")
-    return http(url, method, body, f"Bearer {token}")
 
 
 def bb(path, params):
@@ -312,7 +307,8 @@ def titulo_outros(secoes):
 
 def outros(a, mat, gravar, tem_valor=True):
     """Valida o agrupamento do agente (arquivo --outros) e cria ou atualiza os tickets no WEB."""
-    plano = json.load(open(a.outros))["tickets"]
+    with open(a.outros) as arquivo:
+        plano = json.load(arquivo)["tickets"]
     por_sha = {c["sha"]: c for c in mat}
     usados, vistas = set(), set()
     for t in plano:
@@ -334,9 +330,9 @@ def outros(a, mat, gravar, tem_valor=True):
         erro("commits da versão sem item: " + "; ".join(f"{c['sha']} {c['assunto'][:60]}" for c in faltam))
 
     # Sem o valor no campo Versão, a busca por ele é recusada: não há ticket ainda.
-    existentes = {} if not tem_valor else {i["summary"]: i for i in yt("issues", {
-        "query": f'project: WEB {CAMPO}: {a.versao} summary: "Outros ajustes"',
-        "fields": "idReadable,summary,description", "$top": 50}) if i["summary"].startswith("Outros ajustes")}
+    existentes = {} if not tem_valor else {i["summary"]: i for i in engage.buscar(
+        PROJETO_DOS_OUTROS, f"{CAMPO}: {a.versao} Outros ajustes", campos=(CAMPO,), limite=50)
+        if i["summary"].startswith("Outros ajustes")}
     feitos = []
     for t in plano:
         titulo = titulo_outros(t["secoes"])
@@ -357,26 +353,15 @@ def outros(a, mat, gravar, tem_valor=True):
             print("  " + desc.replace("\n", "\n  ").rstrip())
             continue
         if ex:
-            if ex.get("description") != desc:
-                yt(f"issues/{ex['idReadable']}", {"fields": "idReadable"}, "POST", {"description": desc})
+            engage.por_descricao(ex["idReadable"], desc)
             feitos.append(ex["idReadable"])
         else:
-            campos = [{"name": "State", "$type": "StateIssueCustomField", "value": {"name": ESTADO}},
-                      {"name": CAMPO, "$type": "SingleVersionIssueCustomField", "value": {"name": a.versao}},
-                      {"name": "Ambiente de Teste", "$type": "SingleEnumIssueCustomField", "value": {"name": "Alpha"}},
-                      {"name": "Responsável", "$type": "SingleUserIssueCustomField", "value": {"login": RESPONSAVEL_OUTROS}}]
-            novo = yt("issues", {"fields": "idReadable"}, "POST",
-                      {"project": {"id": projeto_id("WEB")}, "summary": titulo, "description": desc, "customFields": campos})
-            feitos.append(novo["idReadable"])
+            feitos.append(engage.criar(PROJETO_DOS_OUTROS, titulo, desc, OUTROS_TIPO, OUTROS_PRIORIDADE,
+                                       RESPONSAVEL_OUTROS, {**OUTROS_CAMPOS, CAMPO: a.versao}, estado=ESTADO))
     for titulo, ex in existentes.items():
         print(f"SOBROU: {ex['idReadable']} ({titulo}) não está mais no agrupamento; trate à mão")
     if gravar:
         print(f"Outros ajustes: {' '.join(feitos)}")
-
-
-def projeto_id(nome):
-    projetos = yt("admin/projects", {"fields": "id,shortName", "query": nome, "$top": 50})
-    return next((p["id"] for p in projetos if p["shortName"] == nome), None) or erro(f"projeto {nome} não achado")
 
 
 def carregar_conf():
@@ -424,12 +409,31 @@ def valor_existe(versao, projeto=PROJETO_DOS_VALORES):
     return versao in engage.valores(projeto, CAMPO)
 
 
-def projetos_com_o_campo():
-    return [k for k in dict.fromkeys(PROJETOS_ENGAGE + (PROJETO_DA_VERSAO,)) if engage.campo_do_projeto(k, CAMPO)]
+def projetos_com_o_campo(extras=()):
+    return [k for k in dict.fromkeys(PROJETOS_ENGAGE + (PROJETO_DA_VERSAO,) + tuple(extras))
+            if engage.campo_do_projeto(k, CAMPO)]
 
 
-def projetos_sem_o_valor(versao):
-    return [k for k in projetos_com_o_campo() if not valor_existe(versao, k)]
+def projetos_sem_o_valor(versao, extras=()):
+    return [k for k in projetos_com_o_campo(extras) if not valor_existe(versao, k)]
+
+
+def movidos_de_projeto(citados, por_id):
+    movidos, avisos = {}, []
+    for antiga in sorted(citados):
+        if antiga in por_id or antiga.split("-")[0] not in PROJETOS_ENGAGE:
+            continue
+        atual = engage.achar(antiga)
+        if not atual or atual["idReadable"] == antiga or atual["idReadable"] in por_id:
+            continue
+        if campo(atual, "State") not in ESTADOS_ENTRAM:
+            continue
+        projeto_atual = atual["idReadable"].split("-")[0]
+        if not engage.campo_do_projeto(projeto_atual, CAMPO):
+            avisos.append(f"{antiga} virou {atual['idReadable']}, num projeto sem o campo {CAMPO}; fica fora da versão")
+            continue
+        movidos[antiga] = atual
+    return movidos, avisos
 
 
 def aptos_do_engage(hoje=None):
@@ -660,6 +664,7 @@ def main():
     clones[crm_slug] = crm
     achados = {}  # slug -> {id: ["commit", "PR #1"]}
     fora_do_engage = set()
+    chave_antiga, vistos, avisos_de_movidos = {}, set(), []
     for s in sorted(set(clones) | set(citados)):
         if s in clones:
             repo = clones[s]
@@ -679,6 +684,18 @@ def main():
             print(f"AVISO: {s}: PRs não lidos (sem acesso?); fica pelo que o ticket cita", file=sys.stderr)
             prs = {}
         fora_do_engage |= {i for i in commits | set(prs) if i.split("-")[0] not in PROJETOS_ENGAGE}
+        if not so_git:
+            novos, avisos = movidos_de_projeto((commits | set(prs)) - vistos, por_id)
+            vistos |= commits | set(prs)
+            avisos_de_movidos += avisos
+            for antiga, atual in novos.items():
+                por_id[atual["idReadable"]] = atual
+                chave_antiga[atual["idReadable"]] = antiga
+        for atual, antiga in chave_antiga.items():
+            if antiga in commits:
+                commits.add(atual)
+            if antiga in prs:
+                prs.setdefault(atual, prs[antiga])
         for i in por_id:
             onde = (["commit"] if i in commits else []) + (["PR " + ", ".join(f"#{n}" for n in prs[i])] if i in prs else [])
             if not onde and i in citados.get(s, ()) and s not in clones:
@@ -686,6 +703,8 @@ def main():
             # Aprovado só entra com commit novo no ramo: PR aberto ou citação não bastam.
             if campo(por_id[i], "State") != ESTADO and "commit" not in onde:
                 onde = []
+            if onde and i in chave_antiga:
+                onde.append(f"citado como {chave_antiga[i]}")
             if onde:
                 achados.setdefault(s, {})[i] = onde
 
@@ -757,7 +776,7 @@ def main():
             return
 
     # 2. Ticket de versão.
-    faltam_valor = projetos_sem_o_valor(a.versao)
+    faltam_valor = projetos_sem_o_valor(a.versao, sorted({i.split("-")[0] for i in entram} - set(PROJETOS_ENGAGE)))
     tem_valor = valor_existe(a.versao)
     # Sem o valor no campo, a busca por ele é recusada pelo Engage: não há ticket de versão ainda.
     existente = ticket_de_versao(a.versao)
@@ -826,8 +845,11 @@ def main():
         print(f"Ticket de versão: criar \"{titulo}\" no PID para {RESPONSAVEL}")
     print("  " + desc.replace("\n", "\n  "))
     if fora_do_engage:
-        print(f"AVISO: {' '.join(sorted(fora_do_engage))} citados em commit ou PR estão fora do Engage "
-              f"({', '.join(PROJETOS_ENGAGE)}); ficam fora da versão", file=sys.stderr)
+        print(f"AVISO: {' '.join(sorted(fora_do_engage))} citados em commit ou PR não existem no Engage "
+              f"(sem projeto {', '.join(sorted({i.split('-')[0] for i in fora_do_engage}))}); ficam fora da versão",
+              file=sys.stderr)
+    for aviso in avisos_de_movidos:
+        print(f"AVISO: {aviso}", file=sys.stderr)
     if a_confirmar:
         print(f"A CONFIRMAR: {', '.join(a_confirmar)} tem ticket apto ou commit da versão e não está em {CONF}.")
         print("  Sobe na versão de bugfix de segunda? Pergunte a quem acionou e registre lá (entra|fora).")

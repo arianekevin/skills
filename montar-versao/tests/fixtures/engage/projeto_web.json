@@ -288,8 +288,8 @@
   },
   {
    "id": "6b0f6d90ba28e44feb156c79",
-   "name": "Pessoa 3",
-   "email": "pessoa3@exemplo.com.br",
+   "name": "Claude Bot",
+   "email": "claudebot@exemplo.com.br",
    "avatarUrl": null,
    "projectRole": "maintainer"
   },

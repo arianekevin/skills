@@ -1,4 +1,4 @@
-import contextlib, datetime, io, unittest
+import argparse, contextlib, copy, datetime, io, json, os, tempfile, unittest
 
 from engage_falso import EngageFalso
 
@@ -128,6 +128,115 @@ class GravacaoDoPreparo(unittest.TestCase):
             self.assertEqual(pid, "PID-2395")
             self.assertEqual([(c[0], c[1], c[3]) for c in falso.escritas()],
                              [("PATCH", "issues/PID-2395", {"description": "nova descrição"})])
+
+
+ID_CLAUDE_BOT = "6b0f6d90ba28e44feb156c79"
+ID_APTO_WEB = "6b231391d2de693f938cc64c"
+ID_AMBIENTE_WEB, ID_ALPHA_WEB = "6b231393d2de693f938ccd94", "6b231393d2de693f938ccd9c"
+ID_VERSAO_WEB, ID_V016_WEB = "6b231396d2de693f938cd9da", "6b231396d2de693f938cdb4b"
+MATERIAL = [{"repo": "nectarcrm", "sha": "aaa1111", "assunto": "fix: filtro da listagem", "arquivos": []},
+            {"repo": "nectarcrm", "sha": "bbb2222", "assunto": "fix: modal de tarefa", "arquivos": []}]
+
+
+def agrupamento(pasta, *secoes):
+    caminho = os.path.join(pasta, "outros.json")
+    with open(caminho, "w") as f:
+        json.dump({"tickets": [{"secoes": [{"nome": nome, "itens": [{"testar": testar, "commits": [sha]}]}]}
+                               for nome, testar, sha in secoes]}, f)
+    return argparse.Namespace(outros=caminho, versao="v26.4.016")
+
+
+def outros_ajustes_no_web(falso, chave, titulo, descricao):
+    falso.buscas["WEB"].append({"key": chave, "title": titulo, "state": {"name": "Apto para teste"},
+                                "fieldValues": [{"name": "Versão", "value": "v26.4.016"}],
+                                "updatedAt": "2026-12-21T12:00:00Z"})
+    falso._detalhe(chave)["description"] = descricao
+
+
+def rodar_outros(*args, **kwargs):
+    saida = io.StringIO()
+    with contextlib.redirect_stdout(saida):
+        preparar.outros(*args, **kwargs)
+    return saida.getvalue()
+
+
+class OutrosAjustes(unittest.TestCase):
+    def test_cria_no_web_atualiza_o_de_mesmo_titulo_e_aponta_o_que_sobrou(self):
+        with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
+            outros_ajustes_no_web(falso, "WEB-25163", "Outros ajustes - Contatos", "antiga")
+            outros_ajustes_no_web(falso, "WEB-25164", "Outros ajustes - Produtos", "antiga")
+            a = agrupamento(pasta, ("Contatos", "Listar contatos", "aaa1111"), ("Tarefas", "Abrir modal de tarefa", "bbb2222"))
+            saida = rodar_outros(a, MATERIAL, gravar=True)
+            escritas = falso.escritas()
+        self.assertEqual([(c[0], c[1]) for c in escritas], [("PATCH", "issues/WEB-25163"), ("POST", "projects/WEB/issues")])
+        self.assertIn("**Contatos**\n- Listar contatos", escritas[0][3]["description"])
+        corpo = escritas[1][3]
+        self.assertEqual({k: v for k, v in corpo.items() if k != "description"},
+                         {"title": "Outros ajustes - Tarefas", "type": "bug", "priority": "baixa",
+                          "assigneeId": ID_CLAUDE_BOT, "stateId": ID_APTO_WEB,
+                          "fields": {ID_AMBIENTE_WEB: ID_ALPHA_WEB, ID_VERSAO_WEB: ID_V016_WEB}})
+        self.assertTrue(corpo["description"].startswith("Ajustes da v26.4.016 sem ticket próprio na versão."))
+        self.assertIn("SOBROU: WEB-25164 (Outros ajustes - Produtos)", saida)
+        self.assertIn("Outros ajustes: WEB-25163 WEB-9001", saida)
+
+    def test_rodar_de_novo_com_a_mesma_descricao_nao_grava(self):
+        with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
+            a = agrupamento(pasta, ("Contatos", "Listar contatos", "aaa1111"), ("Tarefas", "Abrir modal de tarefa", "bbb2222"))
+            rodar_outros(a, MATERIAL, gravar=True)
+            descricoes = {c[3]["title"]: c[3]["description"] for c in falso.escritas()}
+            for n, (titulo, descricao) in enumerate(sorted(descricoes.items())):
+                outros_ajustes_no_web(falso, f"WEB-900{n + 1}", titulo, descricao)
+            antes = len(falso.escritas())
+            rodar_outros(a, MATERIAL, gravar=True)
+            self.assertEqual(len(falso.escritas()), antes)
+
+    def test_plano_nao_grava(self):
+        with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
+            outros_ajustes_no_web(falso, "WEB-25163", "Outros ajustes - Contatos", "antiga")
+            a = agrupamento(pasta, ("Contatos", "Listar contatos", "aaa1111"), ("Tarefas", "Abrir modal de tarefa", "bbb2222"))
+            saida = rodar_outros(a, MATERIAL, gravar=False)
+            self.assertEqual(falso.escritas(), [])
+        self.assertIn("WEB-25163: Outros ajustes - Contatos (1 itens)", saida)
+        self.assertIn("criar: Outros ajustes - Tarefas (1 itens)", saida)
+
+    def test_sem_o_valor_da_versao_nem_busca(self):
+        with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
+            a = agrupamento(pasta, ("Contatos", "Listar contatos", "aaa1111"), ("Tarefas", "Abrir modal de tarefa", "bbb2222"))
+            rodar_outros(a, MATERIAL, gravar=False, tem_valor=False)
+            self.assertFalse([c for c in falso.chamadas if c[1].endswith("/issues")])
+
+
+class TicketQueMudouDeProjeto(unittest.TestCase):
+    def test_chave_antiga_citada_no_commit_acha_o_ticket_no_projeto_novo(self):
+        por_id = {"WEB-31102": ticket_web("WEB-31102")}
+        with EngageFalso() as falso:
+            movidos, avisos = preparar.movidos_de_projeto({"WEB-31099", "WEB-31102", "WEB-404404", "IN-2389"}, por_id)
+            self.assertEqual(falso.escritas(), [])
+            self.assertNotIn("issues/WEB-31102", falso.caminhos())
+            self.assertNotIn("issues/IN-2389", falso.caminhos())
+        self.assertEqual(list(movidos), ["WEB-31099"])
+        self.assertEqual(movidos["WEB-31099"]["idReadable"], "DEL-2594")
+        self.assertEqual(preparar.campo(movidos["WEB-31099"], "State"), "Apto para teste")
+        self.assertEqual(avisos, [])
+
+    def test_ticket_movido_fora_dos_estados_que_entram_fica_fora_sem_aviso(self):
+        with EngageFalso() as falso:
+            falso.detalhes["WEB-31099"] = copy.deepcopy(falso.detalhes["DEL-2594"])
+            falso.detalhes["WEB-31099"]["state"] = {"name": "Finalizado"}
+            self.assertEqual(preparar.movidos_de_projeto({"WEB-31099"}, {}), ({}, []))
+
+    def test_ticket_movido_para_projeto_sem_o_campo_versao_vira_aviso(self):
+        with EngageFalso() as falso:
+            falso.detalhes["WEB-777"] = {"key": "FI-12", "title": "t", "state": {"name": "Apto para teste"},
+                                         "project": {"key": "FI"}, "fields": []}
+            movidos, avisos = preparar.movidos_de_projeto({"WEB-777"}, {})
+        self.assertEqual(movidos, {})
+        self.assertEqual(avisos, ["WEB-777 virou FI-12, num projeto sem o campo Versão; fica fora da versão"])
+
+    def test_valor_da_versao_tambem_no_projeto_novo(self):
+        with EngageFalso():
+            self.assertEqual(preparar.projetos_sem_o_valor("v26.4.017", ["DEL"]), ["WEB", "PID", "DEL"])
+            self.assertEqual(preparar.projetos_sem_o_valor("v26.4.017", ["FI"]), ["WEB", "PID"])
 
 
 if __name__ == "__main__":

@@ -67,6 +67,18 @@ class Leitura(unittest.TestCase):
         with EngageFalso():
             self.assertEqual(engage.ticket("WEB-31099")["idReadable"], "DEL-2594")
 
+    def test_achar_devolve_none_para_chave_que_nao_existe(self):
+        with EngageFalso():
+            self.assertIsNone(engage.achar("WEB-404404"))
+            self.assertEqual(engage.achar("WEB-31099")["idReadable"], "DEL-2594")
+
+    def test_achar_com_outro_erro_sai_com_4(self):
+        with EngageFalso() as falso:
+            falso.forcadas = [(500, {"message": "falhou"}, None)]
+            codigo, mensagem = saida_de(engage.achar, "WEB-31102")
+        self.assertEqual(codigo, 4)
+        self.assertIn("falhou", mensagem)
+
     def test_ticket_com_comentarios(self):
         with EngageFalso():
             t = engage.ticket("WEB-31102", comentarios=True)
@@ -168,6 +180,20 @@ class Escrita(unittest.TestCase):
             self.assertEqual(corpo, {"title": "Versão - 21/12", "description": "--- Insider ---", "type": "tarefa",
                                      "priority": "critica", "assigneeId": ID_HUGO,
                                      "fields": {ID_PROJETO_PID: ID_RELEASE_PID, ID_VERSAO_PID: nova}})
+
+    def test_criar_com_estado_manda_o_id_do_estado(self):
+        with EngageFalso() as falso:
+            engage.criar("WEB", "t", "d", "bug", "baixa", "Claude_Bot", {"Ambiente de Teste": "Alpha"}, estado="Apto para teste")
+            corpo = falso.escritas()[-1][3]
+        self.assertEqual(corpo["stateId"], "6b231391d2de693f938cc64c")
+        self.assertEqual(corpo["assigneeId"], "6b0f6d90ba28e44feb156c79")
+
+    def test_estado_desconhecido_sai_com_4(self):
+        with EngageFalso() as falso:
+            codigo, mensagem = saida_de(engage.criar, "WEB", "t", "d", "bug", "baixa", "Claude_Bot", {}, estado="Nada")
+            self.assertEqual(codigo, 4)
+            self.assertIn("Nada", mensagem)
+            self.assertEqual(falso.escritas(), [])
 
     def test_responsavel_desconhecido_sai_com_4(self):
         with EngageFalso() as falso:

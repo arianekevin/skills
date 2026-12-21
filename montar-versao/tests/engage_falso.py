@@ -132,13 +132,15 @@ class EngageFalso:
                                        "data": {"code": "entrada_invalida", "field": "limite"}})
         if consulta.startswith("estado:"):
             achados = self.buscas["aptos"] if chave_do_projeto == "WEB" else []
-        else:
-            versao = consulta.split(":", 1)[1].strip()
+        elif consulta.startswith("Versão:"):
+            versao, _, texto = consulta.split(":", 1)[1].strip().partition(" ")
             campo = self._campo(chave_do_projeto, "Versão")
             if not campo or versao not in [o["name"] for o in campo["options"]]:
                 raise erro_http(url, 400, {"error": True, "message": f"“{versao}” não existe em Versão."})
             achados = [i for i in self.buscas.get(chave_do_projeto, [])
-                       if any(f["value"] == versao for f in i["fieldValues"])]
+                       if any(f["value"] == versao for f in i["fieldValues"]) and texto.lower() in i["title"].lower()]
+        else:
+            achados = [i for i in self.buscas.get(chave_do_projeto, []) if consulta.lower() in i["title"].lower()]
         pedaco = achados[(pagina - 1) * limite: pagina * limite]
         return Resposta({"issues": pedaco, "total": len(achados), "pagina": pagina, "limite": limite,
                          "sortedByQuery": False})

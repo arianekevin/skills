@@ -117,9 +117,8 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    pelo dele, mesmo fora desta versão. Para cada área, o QA recebe o que pode ter sido
    impactado. Não é o detalhe do commit. Exemplo: um LAT mexeu no filtro da listagem de
    contatos, então o item é "Listagens de contatos".
-   Os tickets de "Outros ajustes" saem no WEB com Responsável Claude Bot (login
-   `Claude_Bot`; muda com `PREPARAR_RESPONSAVEL_OUTROS`), não com quem rodou. Este passo
-   ainda grava pelo YouTrack, que recusa a conta (403): por ora, crie esses tickets à mão no Engage.
+   Os tickets de "Outros ajustes" saem no WEB com Responsável Claude Bot (pessoa do projeto
+   `Claude_Bot`; muda com `PREPARAR_RESPONSAVEL_OUTROS`), não com quem rodou.
    1. Material: `REPO=<clone> python3 scripts/preparar.py --versao <versão>
       --outros-material [--manter ...] [--trocar ...] > material.json`. São os commits da
       versão, com assunto e arquivos, sem os que citam algum ticket. Commit que cita um
@@ -154,8 +153,8 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    - seção repetida;
    - ticket que junta seções e passa de 8 itens (`OUTROS_LIMITE`).
 
-   Cada ticket nasce no WEB, em "Apto para teste", com Ambiente de Teste Alpha e o campo
-   Versão. O título é "Outros ajustes - <seções>". Rodar de novo atualiza o ticket de mesmo
+   Cada ticket nasce no WEB, tipo bug, prioridade baixa, em "Apto para teste", com Ambiente
+   de Teste Alpha e o campo Versão. O título é "Outros ajustes - <seções>". Rodar de novo atualiza o ticket de mesmo
    título. Se o agrupamento mudou, o ticket com título que não existe mais sai como
    `SOBROU`: leve isso a quem acionou.
 
@@ -178,8 +177,14 @@ projeto que a última versão dele não tem, ou com PR aberto para esse ramo. O 
 - dos clones locais do workspace (irmãos do nectarcrm);
 - dos links do Bitbucket citados nos próprios tickets, já que o token não lista o workspace.
 
-Projeto sem clone só é lido pelos PRs e pela citação. IN segue no YouTrack, sem acesso: IN
+Projeto sem clone só é lido pelos PRs e pela citação. O Engage não tem projeto IN: IN
 citado em commit ou PR sai como AVISO e fica fora da versão.
+
+**Ticket que mudou de projeto.** O commit pode citar a chave antiga (WEB-31099 virou
+DEL-2594). O Engage acha o ticket pela chave antiga, e o plano mostra a chave atual com
+"citado como WEB-31099". Ele entra como os outros (Apto para teste ou Aprovado com commit),
+e o valor da versão é criado também no projeto novo. Projeto novo sem o campo Versão: AVISO
+e fica fora.
 
 O nectarcrm sempre entra. Os outros projetos seguem o `projetos.conf`:
 - `ramo=<branch>` na linha do projeto: a versão do serviço sai desse ramo, não do de teste.
@@ -237,11 +242,11 @@ Isso não é AVISO e não desmarca o serviço.
 
    Se sair `A CONFIRMAR` (saída 5), a tag já subiu. Resolva como no preparo e rode só o Engage:
    `REPO=<clone> python3 scripts/preparar.py --versao <versão> --montagem`.
-   `SEM_YOUTRACK=1` pula esse passo.
+   `SEM_ENGAGE=1` pula esse passo.
 
    A semana pode ter trazido commits novos, e aí os Outros ajustes do preparo ficam
    desatualizados. Gere o material de novo com `--montagem` e refaça o agrupamento a partir
-   do anterior. Depois rode o `--outros <json>` (ainda pelo YouTrack, ver Outros ajustes). O material da montagem vai até
+   do anterior. Depois rode o `--outros <json>` (ver Outros ajustes). O material da montagem vai até
    a tag.
 4. Serviços: sempre, em toda principal. O `montar.sh principal` lista os serviços com commit
    desde a última versão (os "Candidatos a tag") e **para com saída 5 antes de criar qualquer
@@ -316,12 +321,14 @@ O talk é serviço como os outros: tag do CRM (ex.: `v26.4.015`), sem bump. Dife
 4. `montar.sh hotfix ...` cria, num worktree em `.claude/worktrees/hotfix/<versão>`,
    a branch, os cherry-picks (`-x`, na ordem da alpha) e a tag, e dá push na branch e
    na tag. O hotfix não mexe no pom. Nada muda no checkout principal.
-   Em seguida, cria o ticket PID do hotfix ("Hotfix - DD/MM", Rotina, Hugo Freitas, Release e
-   CI/CD, Urgente) com as imagens (App e Insider) e os tickets dos commits. Hotfix de mais
+   Em seguida, cria no Engage o ticket PID do hotfix ("Hotfix - DD/MM", tarefa, crítica, Hugo
+   Freitas, Projeto "Release e CI/CD") com as imagens (App e Insider) e os tickets dos commits.
+   O campo Versão leva a tag do hotfix só se esse valor já existe no PID; o script não cria
+   valor de hotfix, e o ticket sai sem Versão (como os "Hotfix - DD/MM" que já existem). Hotfix de mais
    de um repo no mesmo dia (CRM e Vue) cai no mesmo ticket do dia. **Nunca altera o ticket de
    versão "Versão - DD/MM" nem outro ticket antigo, a não ser que a pessoa peça.** Todo
-   pedido de hotfix tem o seu PID. `SEM_YOUTRACK=1` pula esse passo. Este passo ainda fala
-   com o YouTrack: com o 403, sai AVISO e o PID do hotfix se cria à mão no Engage.
+   pedido de hotfix tem o seu PID. `SEM_ENGAGE=1` pula esse passo. Para ver antes sem gravar:
+   `python3 scripts/ticket_hotfix.py --plano <insider|app> "<imagem>" <tag> <tickets>...`.
 5. **Conflito (saída 3):** o script desfaz tudo e lista os arquivos e os commits da
    alpha que mexem neles e a base não tem. Leve isso à pessoa: incluir a dependência
    ou desistir do commit é decisão dela. Não resolva conflito na mão sem ela escolher.

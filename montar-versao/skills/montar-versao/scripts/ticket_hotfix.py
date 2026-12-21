@@ -1,21 +1,11 @@
-import json, os, re, sys, urllib.request, urllib.parse
+import argparse, os, re
 from datetime import date
 
-YT = os.environ.get("YOUTRACK_URL", "https://nectar.myjetbrains.com/youtrack").rstrip("/")
-TOKEN = os.environ.get("YOUTRACK_API_TOKEN")
-PID = "0-18"
+import tracker_engage as engage
 
-
-def api(path, params=None, method="GET", body=None):
-    url = f"{YT}/api/{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
-    req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req) as r:
-        return json.load(r)
-
-
-def campo(nome, tipo, valor):
-    return {"name": nome, "$type": tipo, "value": valor}
+PROJETO, CAMPO = "PID", "Versão"
+TIPO, PRIORIDADE, CAMPOS = "tarefa", "critica", {"Projeto": "Release e CI/CD"}
+RESPONSAVEL = os.environ.get("PREPARAR_RESPONSAVEL", "Hugo_Freitas")
 
 
 def secao_linhas(desc, secao):
@@ -46,31 +36,43 @@ def montar(desc_atual, ambiente, imagem, tag, tickets):
     return "\n".join(saida).strip()
 
 
-def main():
-    if not TOKEN:
-        sys.exit("YOUTRACK_API_TOKEN não está no ambiente")
-    ambiente, imagem, tag = sys.argv[1], sys.argv[2], sys.argv[3]
-    tickets = sys.argv[4:]
-    hoje = date.today()
-    titulo = f"Hotfix - {hoje:%d/%m}"
-    achados = api("issues", {"query": f'project: PID summary: "{titulo}"', "fields": "idReadable,summary,description", "$top": 5})
-    achados = [i for i in achados if i["summary"] == titulo]
-    if achados:
-        pid = achados[0]["idReadable"]
-        desc = montar(achados[0].get("description") or "", ambiente, imagem, tag, tickets)
-        api(f"issues/{pid}", {"fields": "idReadable"}, "POST", {"description": desc})
-        print(f"Ticket {pid} ({titulo}) atualizado")
+def ticket_do_dia(titulo):
+    achados = [i for i in engage.buscar(PROJETO, titulo, limite=20) if i["summary"] == titulo]
+    return engage.ticket(achados[0]["idReadable"]) if achados else None
+
+
+def campos_do_novo(tag):
+    return {**CAMPOS, CAMPO: tag} if tag in engage.valores(PROJETO, CAMPO) else dict(CAMPOS)
+
+
+def main(argv=None, hoje=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--plano", action="store_true")
+    ap.add_argument("ambiente", choices=("app", "insider"))
+    ap.add_argument("imagem")
+    ap.add_argument("tag")
+    ap.add_argument("tickets", nargs="*")
+    a = ap.parse_args(argv)
+    titulo = f"Hotfix - {(hoje or date.today()):%d/%m}"
+    existente = ticket_do_dia(titulo)
+    desc = montar((existente or {}).get("description") or "", a.ambiente, a.imagem, a.tag, a.tickets)
+    if existente:
+        chave = existente["idReadable"]
+        print(f"Ticket {chave} ({titulo}): atualizar descrição")
+    else:
+        campos = campos_do_novo(a.tag)
+        print(f"Ticket {titulo}: criar no {PROJETO} para {RESPONSAVEL} ({', '.join(f'{k}: {v}' for k, v in campos.items())})")
+    print("  " + desc.replace("\n", "\n  "))
+    if a.plano:
+        print("(plano: nada gravado)")
         return
-    desc = montar("", ambiente, imagem, tag, tickets)
-    novo = api("issues", {"fields": "idReadable"}, "POST", {
-        "project": {"id": PID}, "summary": titulo, "description": desc,
-        "customFields": [
-            campo("Type", "SingleEnumIssueCustomField", {"name": "Rotina"}),
-            campo("Responsável", "SingleUserIssueCustomField", {"login": "Hugo_Freitas"}),
-            campo("Projeto", "SingleEnumIssueCustomField", {"name": "Release e CI/CD"}),
-            campo("Priority", "SingleEnumIssueCustomField", {"name": "1 - Urgente"}),
-        ]})
-    print(f"Ticket {novo['idReadable']} ({titulo}) criado: {YT}/issue/{novo['idReadable']}")
+    if existente:
+        mudou = engage.por_descricao(chave, desc)
+        print(f"Ticket {chave} ({titulo}) {'atualizado' if mudou else 'já estava em dia'}: {engage.link(chave)}")
+        return
+    chave = engage.criar(PROJETO, titulo, desc, TIPO, PRIORIDADE, RESPONSAVEL, campos)
+    print(f"Ticket {chave} ({titulo}) criado: {engage.link(chave)}")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -52,7 +52,7 @@ suposição errada continua valendo na edição seguinte.
 ## 3. Escrita fora do repositório: só com pedido explícito
 
 Ler é o uso previsto. **Escrever exige pedido do dev naquela sessão**, e vale para:
-comentar ou mudar estado de ticket no YouTrack, `git push`, deploy, mensagem em canal,
+comentar ou mudar estado de ticket no Engage, `git push`, deploy, mensagem em canal,
 chamada que altera dado em ambiente compartilhado.
 
 Autorização não se estende: aprovar um push não aprova o próximo, e aprovar um

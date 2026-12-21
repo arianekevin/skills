@@ -172,6 +172,15 @@ def _detalhe_bruto(chave):
     return pedir(f"issues/{chave}")["issue"]
 
 
+def achar(chave):
+    try:
+        return _do_detalhe(chamar(f"issues/{chave}")["issue"])
+    except ErroEngage as e:
+        if e.status == 404:
+            return None
+        sair(f"Engage: GET issues/{chave} → HTTP {e.status}: {e.mensagem}", 4)
+
+
 def ticket(chave, comentarios=False):
     convertido = _do_detalhe(_detalhe_bruto(chave))
     if comentarios:
@@ -237,9 +246,18 @@ def id_da_pessoa(chave_do_projeto, responsavel):
     sair(f"Engage: {responsavel} não está entre as pessoas do projeto {chave_do_projeto}", 4)
 
 
-def criar(chave_do_projeto, titulo, descricao, tipo, prioridade, responsavel, campos):
+def id_do_estado(chave_do_projeto, nome):
+    estado = next((s for s in projeto(chave_do_projeto)["project"].get("states") or [] if s["name"] == nome), None)
+    if not estado:
+        sair(f"Engage: projeto {chave_do_projeto} não tem o estado {nome}", 4)
+    return estado["id"]
+
+
+def criar(chave_do_projeto, titulo, descricao, tipo, prioridade, responsavel, campos, estado=None):
     corpo = {"title": titulo, "description": descricao, "type": tipo, "priority": prioridade,
              "assigneeId": id_da_pessoa(chave_do_projeto, responsavel),
              "fields": dict(_opcao(chave_do_projeto, nome, valor) for nome, valor in campos.items())}
+    if estado:
+        corpo["stateId"] = id_do_estado(chave_do_projeto, estado)
     resposta = pedir(f"projects/{chave_do_projeto}/issues", metodo="POST", corpo=corpo) or {}
     return (resposta.get("issue") or resposta).get("key")

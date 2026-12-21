@@ -49,7 +49,7 @@
     {
       "name": "montar-versao",
       "source": "./montar-versao",
-      "description": "Prepares the next bugfix release in YouTrack (pom bump, ready-to-test tickets, release ticket) and builds a main version or a hotfix with only the chosen commits, tags it and pushes the tag; services released alongside get the CRM tag (NectarCRM)."
+      "description": "Prepares the next bugfix release in Engage (pom bump, ready-to-test tickets, release ticket) and builds a main version or a hotfix with only the chosen commits, tags it and pushes the tag; services released alongside get the CRM tag (NectarCRM)."
     },
     {
       "name": "vigia",
