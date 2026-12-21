@@ -212,6 +212,23 @@
       "color": null
      }
     ]
+   },
+   {
+    "id": "6b231397d2de693f938cde6c",
+    "name": "Aplicação",
+    "kind": "enum",
+    "options": [
+     {
+      "id": "6b231397d2de693f938cde72",
+      "name": "WEB",
+      "color": null
+     },
+     {
+      "id": "6b231397d2de693f938cde73",
+      "name": "Mobile",
+      "color": null
+     }
+    ]
    }
   ],
   "blockedTransitions": [],

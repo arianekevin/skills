@@ -135,6 +135,8 @@ ID_CLAUDE_BOT = "6b0f6d90ba28e44feb156c79"
 ID_APTO_WEB = "6b231391d2de693f938cc64c"
 ID_AMBIENTE_WEB, ID_ALPHA_WEB = "6b231393d2de693f938ccd94", "6b231393d2de693f938ccd9c"
 ID_VERSAO_WEB, ID_V016_WEB = "6b231396d2de693f938cd9da", "6b231396d2de693f938cdb4b"
+ID_PROJETO_WEB, ID_BUGFIX_WEB = "6b231392d2de693f938cc6d1", "6b231392d2de693f938cc6de"
+ID_APLICACAO_WEB, ID_APLICACAO_WEB_WEB = "6b231397d2de693f938cde6c", "6b231397d2de693f938cde72"
 MATERIAL = [{"repo": "nectarcrm", "sha": "aaa1111", "assunto": "fix: filtro da listagem", "arquivos": []},
             {"repo": "nectarcrm", "sha": "bbb2222", "assunto": "fix: modal de tarefa", "arquivos": []}]
 
@@ -175,7 +177,8 @@ class OutrosAjustes(unittest.TestCase):
         self.assertEqual({k: v for k, v in corpo.items() if k != "description"},
                          {"title": "Outros ajustes - Tarefas", "type": "bug", "priority": "baixa",
                           "assigneeId": ID_CLAUDE_BOT, "stateId": ID_APTO_WEB,
-                          "fields": {ID_AMBIENTE_WEB: ID_ALPHA_WEB, ID_VERSAO_WEB: ID_V016_WEB}})
+                          "fields": {ID_PROJETO_WEB: ID_BUGFIX_WEB, ID_APLICACAO_WEB: ID_APLICACAO_WEB_WEB,
+                                     ID_AMBIENTE_WEB: ID_ALPHA_WEB, ID_VERSAO_WEB: ID_V016_WEB}})
         self.assertTrue(corpo["description"].startswith("Ajustes da v26.4.016 sem ticket próprio na versão."))
         self.assertIn("SOBROU: WEB-25164 (Outros ajustes - Produtos)", saida)
         self.assertIn("Outros ajustes: WEB-25163 WEB-9001", saida)
@@ -199,6 +202,17 @@ class OutrosAjustes(unittest.TestCase):
             self.assertEqual(falso.escritas(), [])
         self.assertIn("WEB-25163: Outros ajustes - Contatos (1 itens)", saida)
         self.assertIn("criar: Outros ajustes - Tarefas (1 itens)", saida)
+
+    def test_valor_do_campo_obrigatorio_fora_da_lista_sai_com_4_sem_criar(self):
+        with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
+            campo = next(f for f in falso.projetos["WEB"]["project"]["fields"] if f["name"] == "Aplicação")
+            campo["options"] = [o for o in campo["options"] if o["name"] != "WEB"]
+            a = agrupamento(pasta, ("Tarefas", "Abrir modal de tarefa", "bbb2222"))
+            with contextlib.redirect_stdout(io.StringIO()):
+                codigo, erro = saida_de(preparar.outros, a, MATERIAL[1:], gravar=True)
+            self.assertEqual(falso.escritas(), [])
+        self.assertEqual(codigo, 4)
+        self.assertIn("Aplicação do projeto WEB não tem o valor WEB", erro)
 
     def test_sem_o_valor_da_versao_nem_busca(self):
         with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
