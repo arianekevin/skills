@@ -83,6 +83,7 @@ Ambiente (além das credenciais que a skill pede):
 import datetime, fcntl, json, os, pathlib, re, shlex, shutil, subprocess, sys
 
 import bitbucket
+import clone
 import passos
 import porta_tracker
 import prioridade
@@ -456,7 +457,7 @@ def resolved(ticket):
 
 def sweep(apply):
     """PR aberto cujo ticket fechou há mais de SWEEP_HOURS e que não recebeu commit depois: recusa com o motivo."""
-    subprocess.run(["git", "fetch", "origin", "--prune", "-q"], cwd=CLONE, capture_output=True)
+    clone.fetch(CLONE)
     base = f"{bitbucket.resolve_repo(None)}/pullrequests"
     limit = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=SWEEP_HOURS)
     found = 0
@@ -496,7 +497,7 @@ def calibrate(answers):
            for pr, v in key.items() if not (pr and v.get("commit") and v.get("veredito"))]
     if bad:  # sem veredito, o esperado sai vazio e bate com o registro vazio: acerto falso
         sys.exit("calibração: gabarito incompleto (cada linha leva pr, commit, veredito e categorias): " + "; ".join(bad))
-    subprocess.run(["git", "fetch", "origin", "--prune", "-q"], cwd=CLONE, capture_output=True)
+    clone.fetch(CLONE)
     lines, missing = [], []
     for pr, v in key.items():
         c = subprocess.run(["git", "rev-parse", "--verify", "-q", v["commit"] + "^{commit}"], cwd=CLONE, capture_output=True, text=True)
@@ -573,9 +574,9 @@ def main():
     (DIR / "rodadas").mkdir(parents=True, exist_ok=True)
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
 
-    f = subprocess.run(["git", "fetch", "origin", "--prune", "-q"], cwd=CLONE, capture_output=True, text=True)
-    if f.returncode != 0:
-        warn(f"git fetch falhou: {f.stderr.strip()[:300]}")
+    rc, err = clone.fetch(CLONE)
+    if rc != 0:
+        warn(f"git fetch falhou: {err[:300]}")
         sys.exit(1)
 
     before = to_review()
@@ -665,7 +666,7 @@ def main():
     if cut:  # nada foi revisado: sem veredito, sem tentativa, sem estado gravado; o PR volta normalmente depois do reset
         return passos.pausar(cut, log)
     keep_verdicts(record, out)
-    subprocess.run(["git", "fetch", "origin", "--prune", "-q"], cwd=CLONE, capture_output=True)
+    clone.fetch(CLONE)
     after = to_review()
     since = datetime.datetime.now(datetime.timezone.utc).isoformat()
     done = sent = handed = 0

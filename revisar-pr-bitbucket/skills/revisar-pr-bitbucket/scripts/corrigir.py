@@ -69,6 +69,7 @@ Ambiente (além do que cron.py já usa):
 import argparse, datetime, fcntl, json, os, pathlib, re, shlex, shutil, subprocess, sys, time
 
 import bitbucket
+import clone
 import passos
 import prioridade
 
@@ -130,7 +131,7 @@ class BranchAndou(Exception):
 
 
 def conferir(work, branch, head):
-    git("fetch", "origin", "--prune", "-q")
+    clone.fetch(CLONE)
     if not work.is_dir() or git("rev-parse", "--short=12", f"origin/{branch}")[1] != head:
         raise BranchAndou()
 
@@ -373,7 +374,7 @@ def correct(base, pr, dry, only_resolved=False):
         log(f"#{pr}: fora da fila ({d['state'] if st == 200 else f'ERRO {st}'})")
         return archive(work, pr)
     branch, dest = d["source"]["branch"]["name"], d["destination"]["branch"]["name"]
-    git("fetch", "origin", "--prune", "-q")
+    clone.fetch(CLONE)
     head = git("rev-parse", "--short=12", f"origin/{branch}")[1]
     mark = json.loads((work / "marca.json").read_text())
     if mark["commit"] != head:
@@ -635,7 +636,7 @@ def main():
     todo = queue() if not (a.pr or a.reabrir) else [a.pr or a.reabrir]
     if not todo:
         return
-    rc, out = git("fetch", "origin", "--prune", "-q")
+    rc, out = clone.fetch(CLONE)
     if rc != 0:
         sys.exit(f"{now()} git fetch falhou: {out[:300]}")
     if a.reabrir:
