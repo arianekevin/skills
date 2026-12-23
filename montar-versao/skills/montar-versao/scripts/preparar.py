@@ -4,11 +4,11 @@
   preparar.py --versao vYY.T.NNN [--plano] [--montagem]
 
 1. Cria o valor <versão> no campo "Versão" do WEB e do PID (cada projeto tem o seu).
-2. Acha os tickets WEB em "Apto para teste" ou "Aprovado" que são do backend: têm commit na alpha
-   ainda fora da última versão, ou PR aberto para a alpha, no nectarcrm ou num serviço que
+2. Acha os tickets WEB em qualquer estado não encerrado (inclusive Reprovado) que têm commit na
+   alpha ainda fora da última versão, ou PR aberto para a alpha, no nectarcrm ou num serviço que
    sobe junto (sparknectarbi, automation-flow). Põe a versão no campo "Versão" deles.
    Serviço com commit no ramo de teste que a última principal dele não tem entra na versão
-   mesmo sem ticket apto: a versão leva tudo que foi commitado. Projeto "fora" não.
+   mesmo sem ticket: a versão leva tudo que foi commitado. Projeto "fora" não.
 3. Cria (ou atualiza, se já existe) o ticket de versão no PID para o Hugo:
    "Versão - DD/MM", com DD/MM = a segunda mais próxima que não acabou (hoje, se for segunda).
    A linha "App" sai com a versão que está no insider hoje (a mais recente da principal
@@ -39,9 +39,8 @@ PROJETOS = PROJETOS_ENGAGE + tuple(k for k in PROJETOS_FORA_DO_ENGAGE if k not i
 PROJETO_DA_VERSAO = "PID"
 DIAS_DE_APTO = 90
 ESTADO = "Apto para teste"
-# Também entra ticket já aprovado com commit na versão: o código dele sobe nela de qualquer jeito.
-ESTADOS_ENTRAM = (ESTADO, "Aprovado")
-ESTADOS_ENCERRADOS = ("Finalizado", "Cancelado", "Done")
+ESTADOS_DA_BUSCA = (ESTADO, "Aprovado")
+ESTADOS_ENCERRADOS = ("Finalizado", "Cancelado", "Duplicado", "Done")
 CAMPO = "Versão"
 PID_TIPO, PID_PRIORIDADE, PID_CAMPOS = "tarefa", "critica", {"Projeto": "Release e CI/CD"}
 OUTROS_LIMITE = int(os.environ.get("OUTROS_LIMITE", "8"))  # itens num ticket que junta seções
@@ -86,7 +85,7 @@ WORKSPACE = os.environ.get("BITBUCKET_WORKSPACE", "gitcolmeia")
 CONF = os.path.expanduser(os.environ.get("PREPARAR_CONF", "~/.claude/montar-versao/projetos.conf"))
 CONF_INICIAL = """# Projetos com ambiente de teste (alpha ou homolog) e se sobem na versão de bugfix de segunda.
 # <slug do Bitbucket> <entra|fora> [rótulo no ticket de versão]
-# O nectarcrm sempre entra. Projeto com ticket apto ou commit da versão que não está aqui trava a gravação até alguém
+# O nectarcrm sempre entra. Projeto com ticket que entra ou commit da versão que não está aqui trava a gravação até alguém
 # confirmar com quem acionou a skill; a resposta vem para cá.
 sparknectarbi    entra  BI3
 automation-flow  entra  automation-flow
@@ -423,26 +422,29 @@ def projetos_sem_o_valor(versao, extras=()):
     return [k for k in projetos_com_o_campo(extras) if not valor_existe(versao, k)]
 
 
-def movidos_de_projeto(citados, por_id):
-    movidos, avisos = {}, []
-    for antiga in sorted(citados):
-        if antiga in por_id or antiga.split("-")[0] not in PROJETOS_ENGAGE:
+def tickets_citados(citados, por_id):
+    achados, avisos = {}, []
+    for citada in sorted(citados):
+        if citada in por_id or citada.split("-")[0] not in PROJETOS_ENGAGE:
             continue
-        atual = engage.achar(antiga)
-        if not atual or atual["idReadable"] == antiga or atual["idReadable"] in por_id:
+        atual = engage.achar(citada)
+        if not atual or atual["idReadable"] in por_id or campo(atual, "State") in ESTADOS_ENCERRADOS:
             continue
-        if campo(atual, "State") not in ESTADOS_ENTRAM:
+        chave_atual = atual["idReadable"]
+        projeto_atual = chave_atual.split("-")[0]
+        nome = citada if chave_atual == citada else f"{citada} virou {chave_atual}"
+        if projeto_atual == PROJETO_DA_VERSAO:
+            avisos.append(f"{nome}: ticket {PROJETO_DA_VERSAO} não troca de versão; fica fora da versão")
             continue
-        projeto_atual = atual["idReadable"].split("-")[0]
         if not engage.campo_do_projeto(projeto_atual, CAMPO):
-            avisos.append(f"{antiga} virou {atual['idReadable']}, num projeto sem o campo {CAMPO}; fica fora da versão")
+            avisos.append(f"{nome}, num projeto sem o campo {CAMPO}; fica fora da versão")
             continue
-        movidos[antiga] = atual
-    return movidos, avisos
+        achados[citada] = {**atual, "pelo_codigo": True}
+    return achados, avisos
 
 
 def aptos_do_engage(hoje=None):
-    estados = ", ".join("{%s}" % e for e in ESTADOS_ENTRAM)
+    estados = ", ".join("{%s}" % e for e in ESTADOS_DA_BUSCA)
     agora = hoje or datetime.datetime.now(datetime.timezone.utc)
     desde_ms = int((agora - datetime.timedelta(days=DIAS_DE_APTO)).timestamp() * 1000)
     aptos = []
@@ -590,7 +592,8 @@ def separar_a_pedido(entram):
 
 def vai_para_o_bot(chave, issue):
     return (chave.split("-")[0] == PROJETO_DO_BOT and campo(issue, "State") == "Novo" and not issue.get("responsavel")
-            and issue.get("tipo") != "tarefa" and not set(issue.get("tags") or []) & TAGS_FORA_DO_BOT)
+            and not issue.get("pelo_codigo") and issue.get("tipo") != "tarefa"
+            and not set(issue.get("tags") or []) & TAGS_FORA_DO_BOT)
 
 
 def gravar_no_engage(versao, faltam_valor, entram, por_id, existente, titulo, desc):
@@ -681,7 +684,7 @@ def main():
     clones[crm_slug] = crm
     achados = {}  # slug -> {id: ["commit", "PR #1"]}
     fora_do_engage = set()
-    chave_antiga, vistos, avisos_de_movidos = {}, set(), []
+    chave_antiga, vistos, avisos_de_citados = {}, set(), []
     for s in sorted(set(clones) | set(citados)):
         if s in clones:
             repo = clones[s]
@@ -702,12 +705,13 @@ def main():
             prs = {}
         fora_do_engage |= {i for i in commits | set(prs) if i.split("-")[0] not in PROJETOS_ENGAGE}
         if not so_git:
-            novos, avisos = movidos_de_projeto((commits | set(prs)) - vistos, por_id)
+            novos, avisos = tickets_citados((commits | set(prs)) - vistos, por_id)
             vistos |= commits | set(prs)
-            avisos_de_movidos += avisos
-            for antiga, atual in novos.items():
+            avisos_de_citados += avisos
+            for citada, atual in novos.items():
                 por_id[atual["idReadable"]] = atual
-                chave_antiga[atual["idReadable"]] = antiga
+                if atual["idReadable"] != citada:
+                    chave_antiga[atual["idReadable"]] = citada
         for atual, antiga in chave_antiga.items():
             if antiga in commits:
                 commits.add(atual)
@@ -715,11 +719,8 @@ def main():
                 prs.setdefault(atual, prs[antiga])
         for i in por_id:
             onde = (["commit"] if i in commits else []) + (["PR " + ", ".join(f"#{n}" for n in prs[i])] if i in prs else [])
-            if not onde and i in citados.get(s, ()) and s not in clones:
+            if not onde and i in citados.get(s, ()) and s not in clones and campo(por_id[i], "State") == ESTADO:
                 onde = ["citado no ticket"]
-            # Aprovado só entra com commit novo no ramo: PR aberto ou citação não bastam.
-            if campo(por_id[i], "State") != ESTADO and "commit" not in onde:
-                onde = []
             if onde and i in chave_antiga:
                 onde.append(f"citado como {chave_antiga[i]}")
             if onde:
@@ -777,7 +778,7 @@ def main():
                    and i not in a.trocar and i not in sobras]
     # Confirmado que fica na outra linha: sai desta versão sem mexer no campo.
     # Aprovado na outra linha já foi testado nela: fica lá, sem perguntar.
-    mantidos = [i for i in outra_linha if i in a.manter or campo(por_id[i], "State") != ESTADO]
+    mantidos = [i for i in outra_linha if i in a.manter or campo(por_id[i], "State") == "Aprovado"]
     entram = [i for i in entram if i not in mantidos]
     outra_linha = [i for i in outra_linha if i not in mantidos]
     entram, a_pedido = separar_a_pedido(entram)
@@ -872,10 +873,10 @@ def main():
         print(f"AVISO: {' '.join(sorted(fora_do_engage))} citados em commit ou PR não existem no Engage "
               f"(sem projeto {', '.join(sorted({i.split('-')[0] for i in fora_do_engage}))}); ficam fora da versão",
               file=sys.stderr)
-    for aviso in avisos_de_movidos:
+    for aviso in avisos_de_citados:
         print(f"AVISO: {aviso}", file=sys.stderr)
     if a_confirmar:
-        print(f"A CONFIRMAR: {', '.join(a_confirmar)} tem ticket apto ou commit da versão e não está em {CONF}.")
+        print(f"A CONFIRMAR: {', '.join(a_confirmar)} tem ticket que entra ou commit da versão e não está em {CONF}.")
         print("  Sobe na versão de bugfix de segunda? Pergunte a quem acionou e registre lá (entra|fora).")
     if outra_linha:
         print(f"A CONFIRMAR: {' '.join(outra_linha)} já têm versão de outra linha no campo {CAMPO}; trocar apaga a dela.")

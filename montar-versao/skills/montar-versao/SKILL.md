@@ -1,7 +1,7 @@
 ---
 name: montar-versao
 model: opus
-description: Prepara e monta versão do nectarcrm (insider toda segunda e quarta; app só na segunda) — começa sempre vendo se a próxima versão já está no Engage (então tagueia com esse número) ou não (então prepara); o preparo da próxima versão de bugfix (bump do pom na alpha, versão no campo Versão do Engage, tickets aptos do backend nela e ticket de versão para o Hugo), a versão principal (tag na alpha, vYY.T.NNN) ou hotfix (vYY.T.NNN.H), que parte da versão ou hotfix mais recente e leva só os commits escolhidos, não a alpha inteira. Dá push na tag (e na branch do hotfix; na principal, também no bump na alpha). Use quando pedirem "monta a versão pra insider", "prepara a próxima bugfix", "prepara a próxima versão", "abre a versão da semana", "monta a versão", "fecha a versão", "gera a tag", "monta um hotfix", "hotfix com o WEB-1234", "leva esse fix pra produção sem a alpha".
+description: Prepara e monta versão do nectarcrm (insider toda segunda e quarta; app só na segunda) — começa sempre vendo se a próxima versão já está no Engage (então tagueia com esse número) ou não (então prepara); o preparo da próxima versão de bugfix (bump do pom na alpha, versão no campo Versão do Engage e nos tickets com commit na alpha ou PR aberto, e ticket de versão para o Hugo), a versão principal (tag na alpha, vYY.T.NNN) ou hotfix (vYY.T.NNN.H), que parte da versão ou hotfix mais recente e leva só os commits escolhidos, não a alpha inteira. Dá push na tag (e na branch do hotfix; na principal, também no bump na alpha). Use quando pedirem "monta a versão pra insider", "prepara a próxima bugfix", "prepara a próxima versão", "abre a versão da semana", "monta a versão", "fecha a versão", "gera a tag", "monta um hotfix", "hotfix com o WEB-1234", "leva esse fix pra produção sem a alpha".
 ---
 
 # Preparar e montar versão, e hotfix (nectarcrm)
@@ -90,7 +90,7 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    - descrição do ticket de versão.
 2. **Resolva o que vier `A CONFIRMAR` perguntando a quem acionou a skill** (escolha para
    marcar). Na dúvida, pergunte, não decida:
-   - Projeto com ticket apto que não está em `~/.claude/montar-versao/projetos.conf`:
+   - Projeto com ticket que entra (ou commit da versão) e que não está em `~/.claude/montar-versao/projetos.conf`:
      pergunte se ele sobe na versão de bugfix de segunda. Registre a resposta no arquivo
      (`<slug> entra <rótulo>` ou `<slug> fora`) e rode o plano de novo.
    - Ticket que já tem versão de outra linha no campo: trocar apaga a dela. `vue…` não
@@ -161,11 +161,11 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
 
 **Sobra da versão anterior.** Entra também, do WEB e em qualquer estado, todo ticket com a
 versão principal anterior no campo Versão (`vYY.T.NNN` ou `vueYY.T.NNN`) que **não** está
-Aprovado nem encerrado (Finalizado, Cancelado ou Done).
+Aprovado nem encerrado (Finalizado, Cancelado, Duplicado ou Done).
 
-O Aprovado da anterior só muda de versão pelo commit: se tem commit no ramo que a tag
-anterior não tem, entra como qualquer ticket com commit. A data da aprovação não conta: o
-QA aprova depois da tag, testando no insider, e o código já subiu com ela.
+O Aprovado da anterior só muda de versão pelo código: se tem commit no ramo que a tag
+anterior não tem, ou PR aberto para o ramo, entra como qualquer outro ticket. A data da
+aprovação não conta: o QA aprova depois da tag, testando no insider, e o código já subiu com ela.
 
 Esses tickets trocam a versão anterior pela nova sem A CONFIRMAR, mesmo os da linha `vue…`.
 O plano mostra o motivo de cada um ("sobra da … (estado)").
@@ -174,24 +174,30 @@ O plano mostra o motivo de cada um ("sobra da … (estado)").
 responsável, que não é Task e não tem as tags "Backlog" nem "Aguardando produto", recebe o
 Claude Bot como responsável no mesmo passo da troca de versão. Sem isso o agente de bugfix
 nunca o pega: a fila de novos dele só aceita ticket sem Versão. Quem já tem responsável não é
-tocado. O plano lista os IDs ("Vão para o Claude Bot").
+tocado, nem o Novo que não é sobra e entrou pelo commit ou PR: ele já tem código. O plano lista
+os IDs ("Vão para o Claude Bot").
 Ticket PID nunca troca de versão: cada versão tem o seu, criado para ela, mesmo aberto.
 
-**Quais tickets entram.** WEB (`PREPARAR_PROJETOS="WEB CX"` amplia) em "Apto para teste" ou "Aprovado",
-atualizados nos últimos 90 dias, com commit no ramo de teste do
-projeto que a última versão dele não tem, ou com PR aberto para esse ramo. O ramo de teste
+**Quais tickets entram.** O que está na alpha ou pronto para entrar nela: WEB
+(`PREPARAR_PROJETOS="WEB CX"` amplia) em qualquer estado não encerrado, inclusive Reprovado e
+Commit feito, com commit no ramo de teste do projeto que a última versão dele não tem, ou com PR
+aberto para esse ramo. Encerrado (Finalizado, Cancelado, Duplicado ou Done) não entra. O script acha os
+tickets pelas chaves citadas nos commits e nos PRs, e só busca por estado os "Apto para teste" e
+"Aprovado" dos últimos 90 dias. É só dessa busca que sai a lista "Ficam fora": ticket parado em
+outro estado, sem commit nem PR, não aparece. O ramo de teste
 é `alpha`; sem alpha, `development` ou `homolog` (ex.: for-whats); projeto que entra no `projetos.conf` e só tem `master` ou `main` usa esse (ex.: mailcenter). Os projetos vêm:
 - dos clones locais do workspace (irmãos do nectarcrm);
 - dos links do Bitbucket citados nos próprios tickets, já que o token não lista o workspace.
 
-Projeto sem clone só é lido pelos PRs e pela citação. O Engage não tem projeto IN: IN
+Projeto sem clone só é lido pelos PRs e pela citação no texto do ticket, e a citação sozinha só
+vale para "Apto para teste". O Engage não tem projeto IN: IN
 citado em commit ou PR sai como AVISO e fica fora da versão.
 
 **Ticket que mudou de projeto.** O commit pode citar a chave antiga (WEB-31099 virou
 DEL-2594). O Engage acha o ticket pela chave antiga, e o plano mostra a chave atual com
-"citado como WEB-31099". Ele entra como os outros (Apto para teste ou Aprovado com commit),
-e o valor da versão é criado também no projeto novo. Projeto novo sem o campo Versão: AVISO
-e fica fora.
+"citado como WEB-31099". Ele entra como os outros (qualquer estado não encerrado),
+e o valor da versão é criado também no projeto novo. Projeto novo sem o campo Versão, ou
+o PID: AVISO e fica fora.
 
 O nectarcrm sempre entra. Os outros projetos seguem o `projetos.conf`:
 - `ramo=<branch>` na linha do projeto: a versão do serviço sai desse ramo, não do de teste.
@@ -209,7 +215,7 @@ troca para o `vYY.T.NNN` sem A CONFIRMAR, mesmo Aprovado: Vue e CRM saem sempre 
 mesmo número.
 
 **Serviço entra pelo commit, não só pelo ticket.** Clone com commit no ramo de teste que a
-última principal dele não tem entra na versão mesmo sem ticket apto: a versão leva tudo que
+última principal dele não tem entra na versão mesmo sem ticket: a versão leva tudo que
 foi commitado. O plano lista em "Candidatos a tag" todo serviço com ramo de teste e quantos
 commits cada um traz. Projeto `fora` não entra; projeto fora do `projetos.conf` com commit
 cai em `A CONFIRMAR`; `SEM_SERVICO="slug ..."` tira um candidato desta versão.
@@ -243,7 +249,7 @@ Isso não é AVISO e não desmarca o serviço.
    Dá push na tag e no bump na alpha, juntos (ver Publicar). Se o preparo já fez o bump
    (o pom da ponta já está na versão), não há commit novo: a tag vai na ponta.
 3. Em seguida, o script refaz a varredura do preparo no Engage com `--montagem`:
-   - põe na versão os tickets que ficaram aptos durante a semana;
+   - põe na versão os tickets que ganharam commit na alpha ou PR durante a semana;
    - refaz a linha App do ticket de versão com a versão que está no insider (a mais
      recente da principal anterior, com hotfix). Hotfix não mexe neste ticket: tem o PID dele (ver Hotfix).
 
