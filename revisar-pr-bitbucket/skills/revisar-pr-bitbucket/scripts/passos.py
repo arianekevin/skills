@@ -6,6 +6,8 @@ vai para o arquivo de saída, como antes.
 """
 import datetime, json, os, pathlib, re, shlex, subprocess, threading
 
+import grupo
+
 SUBAGENT = ("Task", "Agent")
 
 
@@ -36,12 +38,12 @@ def run(cmd, prompt, cwd, env, out, timeout):
     TimeoutExpired, como o subprocess.run."""
     out = pathlib.Path(out)
     proc = subprocess.Popen([*cmd, "-p", prompt, "--output-format", "stream-json", "--verbose"], cwd=cwd, env=env,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    timer = threading.Timer(timeout, proc.kill)
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    timer = threading.Timer(timeout, grupo.matar, (proc.pid,))
     timer.start()
     final, agents = [], {}
     try:
-        with open(out.with_suffix(".passos.jsonl"), "w") as fh:
+        with grupo.vigia(proc.pid), open(out.with_suffix(".passos.jsonl"), "w") as fh:
             for line in proc.stdout:
                 try:
                     ev = json.loads(line)
@@ -53,7 +55,7 @@ def run(cmd, prompt, cwd, env, out, timeout):
                 for s in steps(ev, agents):
                     fh.write(json.dumps(s, ensure_ascii=False) + "\n")
                     fh.flush()
-        proc.wait()
+            proc.wait()
     finally:
         timer.cancel()
         out.write_text("".join(final))

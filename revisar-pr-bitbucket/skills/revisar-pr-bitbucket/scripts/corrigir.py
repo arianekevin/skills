@@ -70,6 +70,7 @@ import argparse, datetime, fcntl, json, os, pathlib, re, shlex, shutil, subproce
 
 import bitbucket
 import clone
+import grupo
 import passos
 import prioridade
 
@@ -173,8 +174,8 @@ def suite(tree, out):
         raise BranchAndou()
     with open(out, "w") as err:
         try:
-            r = subprocess.run(SUITE, shell=True, cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=err, text=True, timeout=TIMEOUT)
+            r = grupo.run(SUITE, shell=True, cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=err, text=True, timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             return None
     return {line.strip() for line in r.stdout.splitlines() if line.strip()} if r.returncode == 0 else None
