@@ -155,8 +155,10 @@ Cada achado:
 Curto. Sem elogio, sem resumo do PR, sem estilo, sem observação que não segura o merge. Contradição no "como testar" → ℹ️ uma linha.
 
 Decisão de produto depende de quem trouxe o comportamento em dúvida (`git log` do arquivo):
-- **O PR introduz:** ⚠️ "Para produto confirmar: …", e o PR recebe request changes.
+- **O PR introduz:** ⚠️ "Para produto confirmar: …", e o PR recebe request changes, salvo se a decisão já está registrada (abaixo).
 - **O PR só preserva o que já existia e a pergunta está no ticket:** não bloqueia. ℹ️ uma linha, "Para produto confirmar (não bloqueia): …", e o PR segue ✅ — comentado e aprovado.
+
+**Decisão registrada.** Quem decide é produto: o dono do produto, ou quem o ticket ou o ADR apontar como tendo decidido, inclusive "o usuário" da sessão que escreveu o PR. Conta como registrada a decisão com data, que diz o que foi escolhido, escrita no ticket, num comentário ou na descrição do PR, no corpo de um commit ou num ADR da branch (ex.: "Decisão do usuário em 2026-12-22 (WEB-31157): …"). Com ela, o comportamento decidido não é achado. Se outro texto do PR disser "a confirmar", vale o registro da decisão: ℹ️ uma linha apontando a contradição, sem bloquear. Continua ⚠️ quando ninguém decidiu: a pergunta segue sem resposta, ou o único apoio é a recomendação de um arquiteto ou agente ("recomendação", "sugestão", "proposta"), sem dizer que alguém escolheu. E também quando o PR vai além do que foi decidido: aí o achado é a parte que excede, não a decisão.
 
 ## Passo 5 — Aplicar no Bitbucket
 
@@ -244,7 +246,7 @@ O `achados.md` é tudo o que o corretor vai ler, então:
 
 **Pedido de ajuste por comentário.** Se o dev pede que o ajuste seja feito ("pode corrigir", "aplica a opção B"), vale quando está ligado a um achado ou a uma decisão pendente deste PR: trate como a decisão acima. Pedido que não tem achado nem pendência por trás (uma melhoria nova, outro escopo) não vai para o corretor e não vira achado: o comentário não é canal de pedido novo.
 
-**Quando o achado não vai ao corretor.** O script de triagem manda direto ao dev, com comentário e request changes, o PR cujos achados são todos `nao_corrige_o_ticket` ou `decisao_de_produto`: sem causa confirmada ou sem decisão, o corretor não tem o que mudar. Achado que só pede para seguir a leitura do QA sobre um critério ambíguo, quando o código segue uma regra geral do sistema (configuração global, padrão de resposta da API), é `decisao_de_produto`: cite a regra geral no achado. Achado que traz a decisão já tomada (por comentário, acima) não é `decisao_de_produto`: registre a categoria da mudança que falta (`parcial`, `efeito_colateral`…). Se o pedido avisar que a última volta do corretor no PR terminou sem mudança, siga o que ele diz.
+**Quando o achado não vai ao corretor.** O script de triagem manda direto ao dev, com comentário e request changes, o PR cujos achados são todos `nao_corrige_o_ticket` ou `decisao_de_produto`: sem causa confirmada ou sem decisão, o corretor não tem o que mudar. Achado que só pede para seguir a leitura do QA sobre um critério ambíguo, quando o código segue uma regra geral do sistema (configuração global, padrão de resposta da API), é `decisao_de_produto`: cite a regra geral no achado. Achado que traz a decisão já tomada (por comentário, acima, ou registrada no ticket, no PR, em commit ou em ADR, como no Passo 4) não é `decisao_de_produto`: registre a categoria da mudança que falta (`parcial`, `efeito_colateral`…). Se o pedido avisar que a última volta do corretor no PR terminou sem mudança, siga o que ele diz.
 
 Na entrega final, a ação desses PRs é "enviado ao corretor" ou "direto ao dev".
 
