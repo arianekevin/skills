@@ -367,6 +367,8 @@ def body(work, pr):
 def correct(base, pr, dry, only_resolved=False):
     work, tree, issues = WORK / pr, TREES / f"pr-{pr}", WORK / "issues"
     st, d = bitbucket.call("GET", f"{base}/{pr}")
+    if st == bitbucket.NO_ANSWER:
+        return log(f"#{pr}: {d}; fica na fila para a próxima rodada")
     if st != 200 or d["state"] != "OPEN":
         log(f"#{pr}: fora da fila ({d['state'] if st == 200 else f'ERRO {st}'})")
         return archive(work, pr)

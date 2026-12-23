@@ -195,6 +195,8 @@ def proven(base, before):
         if not (d.name.isdigit() and (d / "marca.json").exists()):
             continue
         st, info = bitbucket.call("GET", f"{base}/{d.name}", params={"fields": "state,source.commit.hash"})
+        if st == bitbucket.NO_ANSWER:
+            continue
         if st != 200 or info["state"] != "OPEN" or json.loads((d / "marca.json").read_text())["commit"][:12] != info["source"]["commit"]["hash"][:12]:
             shutil.rmtree(d, ignore_errors=True)
             continue
@@ -253,6 +255,8 @@ def flagged(base, before):
         if not (d.name.isdigit() and (d / "marca.json").exists() and (d / "evidencia.md").exists()):
             continue
         st, info = bitbucket.call("GET", f"{base}/{d.name}", params={"fields": "state,source.commit.hash"})
+        if st == bitbucket.NO_ANSWER:
+            continue
         commit = info["source"]["commit"]["hash"][:12] if st == 200 else ""
         if st != 200 or info["state"] != "OPEN" or json.loads((d / "marca.json").read_text())["commit"][:12] != commit:
             unflag(d.name, "mudou")

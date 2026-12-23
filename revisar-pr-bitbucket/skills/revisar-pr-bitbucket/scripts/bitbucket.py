@@ -34,11 +34,13 @@ não conta como ativa: o PR volta como `REVISAR: commit novo depois de <revisão
 Formato do ARQUIVO.md para `comment`: seções `## <rótulo> (#<pr>)`. Seção sem número
 de PR é ignorada e listada no fim.
 """
-import argparse, base64, datetime, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, datetime, http.client, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 import porta_tracker
 
 API = "https://api.bitbucket.org/2.0/repositories"
+TIMEOUT = float(os.environ.get("BITBUCKET_TIMEOUT", "60"))
+NO_ANSWER = 504
 # marca já calculada de cada PR, para não reler a activity de PR que não mudou
 CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME", "~/.cache")).expanduser() / "revisar-pr-bitbucket" / "marcas.json"
 _cache = None
@@ -78,12 +80,18 @@ def call(method, path, body=None, params=None):
     if body:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None, headers=headers)
-    try:
-        r = urllib.request.urlopen(req)
-        raw = r.read()
-        return r.status, (json.loads(raw) if raw else None)
-    except urllib.error.HTTPError as e:
-        return e.code, e.read()[:300].decode(errors="replace")
+    for left in (1, 0) if method == "GET" else (0,):
+        try:
+            try:
+                with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+                    raw = r.read()
+                    return r.status, (json.loads(raw) if raw else None)
+            except urllib.error.HTTPError as e:
+                return e.code, e.read()[:300].decode(errors="replace")
+        except (OSError, http.client.HTTPException) as e:
+            if not left:
+                return NO_ANSWER, f"no answer from Bitbucket on {method} {path.split('?')[0]}: {type(e).__name__}: {e}"
+            time.sleep(2)
 
 
 def review(pr):
