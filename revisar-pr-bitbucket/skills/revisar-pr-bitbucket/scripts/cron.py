@@ -86,6 +86,7 @@ import bitbucket
 import clone
 import passos
 import porta_tracker
+import portas
 import prioridade
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -113,6 +114,8 @@ HANDOFF = TRIAGE and os.environ.get("REVISOR_VALIDADOR") == "1"
 VQUEUE = DIR / "trabalho" / "validacao-fila"
 PROVEN = DIR / "trabalho" / "validacao-provada"  # PR aprovado à mão que o validador já provou: falta o veredito do revisor
 AGENT_BRANCH = os.environ.get("REVISOR_BRANCH_AGENTE", "agente/")  # branch dos PRs do agente de bugfix
+DOORS = DIR / "trabalho" / "portas-registradas.md"
+DOORS_CHECKED = os.environ.get("REVISOR_PORTAS_CONFERIDAS")
 VERDICTS = DIR / "trabalho" / "vereditos"  # o que a rodada registra; o cron junta em vereditos.jsonl, com a hora
 CATEGORIES = {"investigacao", "nao_corrige_o_ticket", "parcial", "efeito_colateral", "quebra_teste", "seguranca", "desempenho_banco",
               "conflito", "decisao_de_produto", "outro"}
@@ -400,8 +403,17 @@ def open_doors(v):
     out = []
     for d in v.get("portas_abertas") or []:
         if isinstance(d, dict) and d.get("onde"):
-            out.append({k: str(d.get(k) or "")[:300] for k in ("onde", "o_que")})
+            out.append({k: str(d.get(k) or "")[:300] for k in ("onde", "metodo", "distinta_por", "o_que") if d.get(k) or k in ("onde", "o_que")})
     return out[:5]
+
+
+def known_doors():
+    n = portas.Known(DIR / "vereditos.jsonl").write(DOORS, pathlib.Path(DOORS_CHECKED).expanduser() if DOORS_CHECKED else None)
+    if not n:
+        return ""
+    return (f" As portas já registradas neste repositório ({n}, inclusive as que alguém já dispensou ou adiou) estão em {DOORS}: "
+            "antes de pôr uma porta em `portas_abertas`, procure o arquivo dela ali e não registre de novo a mesma falha no mesmo "
+            "arquivo e método, ainda que a linha seja outra. Passe esse caminho e essa regra ao subagente que procurar porta irmã.")
 
 
 def commit_hash(ref):
@@ -417,6 +429,7 @@ def keep_verdicts(record, out):
     Linha inválida ou categoria fora da lista é guardada como 'outro', para não perder o PR."""
     if not record.exists():
         return
+    known = portas.Known(DIR / "vereditos.jsonl")
     with open(DIR / "vereditos.jsonl", "a") as fh:
         for line in record.read_text().splitlines():
             try:
@@ -425,9 +438,12 @@ def keep_verdicts(record, out):
             except (ValueError, KeyError, TypeError):
                 continue
             cats = [c if c in CATEGORIES else "outro" for c in v.get("categorias") or []]
+            doors, repeated = known.register(open_doors(v), pr)
+            for k in repeated:
+                log(f"#{pr}: porta já registrada antes, segue como a mesma: {k}")
             fh.write(json.dumps({"quando": now(), "rodada": out.name, "pr": pr, "commit": commit_hash(v.get("commit")),
                                  "tickets": [str(t) for t in v.get("tickets") or [] if isinstance(t, str)][:10], "veredito": v.get("veredito"), "categorias": cats, "notas": scores(v),
-                                 "depende_de": depends(v), "portas_abertas": open_doors(v),
+                                 "depende_de": depends(v), "portas_abertas": doors,
                                  "plugin": plugin_version(), "modelo": MODEL or "padrão"}, ensure_ascii=False) + "\n")
     record.unlink()
 
@@ -626,6 +642,7 @@ def main():
     record = VERDICTS / f"{out.stem}.jsonl"
     VERDICTS.mkdir(parents=True, exist_ok=True)
     prompt += f" Registre o veredito de cada PR revisado em {record} (seção \"Registro do veredito\" da skill)."
+    prompt += known_doors()
     back = [pr for pr in todo if pr in flags]
     manual = [pr for pr in todo if pr in vetted]
     if manual:
