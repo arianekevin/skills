@@ -141,12 +141,14 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
       - junte seções próximas: Oportunidades com Qualificação, Tarefas com Compromissos.
       Organize os tickets de forma fluida.
    4. Escreva o agrupamento num JSON que dure até a build, em
-      `~/.claude/montar-versao/outros-<versão>.json` (a promoção usa o mesmo arquivo):
+      `~/.claude/montar-versao/outros-<versão>.json` (a montagem parte dele):
       ```json
       {"tickets": [{"secoes": [{"nome": "Oportunidades", "itens": [
           {"testar": "Mudar etapa pelo stepper e pela barra lateral", "commits": ["4a022a5909"]}]},
         {"nome": "Qualificação", "itens": [...]}]}]}
       ```
+      Item que depende de algo fora do código (ex.: "exige MailCenter v26.3.009 ou mais novo") leva
+      `"gente": "<o motivo>"`. Sem isso o ticket vai para teste sozinho, sem ninguém conferir.
    5. Rode `OUTROS=<json> montar.sh preparar --plano` e mostre os tickets. Depois rode o
       mesmo comando sem `--plano`.
 
@@ -163,17 +165,23 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
 
    **Estado: "Apto para teste" só com a build no ar.** Os tickets levam tudo que está no ramo, mas
    cada um só vai para "Apto para teste" se o ambiente de teste já tem **todos** os commits dos itens
-   dele. Faltando um, ele fica em "Commit feito" e o plano diz qual (repo, sha, assunto). Repo não
-   conferido (ver Ambiente de teste) conta como falta. Rodar de novo depois da build promove; se um
+   dele. Faltando um, ele fica em "Commit feito" e o plano diz qual (repo, sha, assunto). Se um
    ticket em "Apto para teste" ganha item fora da build, volta. Em qualquer outro estado (Em teste,
    Aprovado, Reprovado...) o script não mexe.
 
-   **Ticket esperando build: avise a Ariane.** O script comenta em cada um, uma vez por espera,
-   mencionando `@ariane.casas` (`PREPARAR_AVISAR` troca), e termina com o bloco `Avisar Ariane`: os
-   tickets com link, o que falta e o comando que promove. Depois da gravação, mande também uma
-   PushNotification para ela com essa informação: "liberar para teste quando a build for feita", os
-   tickets e o que falta. Não deixe agente, cron nem processo esperando a build. Se o ramo andou até
-   lá, o comando pede item para os commits novos: refaça o agrupamento a partir do anterior.
+   **Quem só espera a build não precisa de aviso.** O script grava no fim da descrição a linha
+   `Commits: <repo> <sha> ...`, e o organizador da esteira (a cada 5 min) passa o ticket de "Commit
+   feito" para "Apto para teste" quando todos estão no ar. Não edite essa linha à mão, não avise a
+   Ariane e não deixe nada esperando a build. Ele tem o mesmo mapa de builds de `scripts/ambiente.py`:
+   mudou aqui, mude lá (`AMBIENTE_DE_TESTE`, em `~/organizador/organizador.py` na máquina da esteira).
+
+   **Quem precisa de gente: avise a Ariane.** É o ticket com item `"gente"` ou com commit de repo que
+   o organizador não confere (sem build de teste: nectar-auth, mailcenter, leads-polling; ou com
+   `build=` próprio no `projetos.conf`). Ele sai com `Liberação manual: <motivo>` na descrição, e o
+   organizador não mexe nele. O script comenta uma vez por motivo, mencionando `@ariane.casas`
+   (`PREPARAR_AVISAR` troca), e termina com o bloco `Avisar Ariane`. Depois da gravação, mande a ela
+   uma PushNotification com os tickets, o motivo e o que falta na build. Ela confere e passa o ticket
+   para "Apto para teste" no Engage; rodar de novo com o mesmo motivo não o tira de lá.
 
 **Sobra da versão anterior.** Ticket em aberto com a versão principal anterior no campo
 (`vYY.T.NNN` ou `vueYY.T.NNN`) só recebe a nova se tem commit no ramo de teste ainda fora da

@@ -330,7 +330,9 @@ Versão e hotfix sem levar a alpha inteira. Tudo entra na alpha primeiro; daí:
 
   - abre os tickets "Outros ajustes - <seções>" no WEB. Eles cobrem o que sobe sem ticket na
     versão (LAT, DEL, commit sem ticket) e dizem as áreas a testar, agrupadas por seção do CRM.
-    Só vão para "Apto para teste" com a build no ar; até lá ficam em "Commit feito";
+    Só vão para "Apto para teste" com a build no ar; até lá ficam em "Commit feito", com a lista de
+    commits que o organizador da esteira confere para mover sozinho. Quem acionou só é avisado do que
+    a máquina não confere;
   - mostra, por projeto, a revisão que está no ambiente de teste (TeamCity) e o que ainda falta nela.
 
   Projeto ou ticket em dúvida trava a gravação até quem acionou confirmar. Ticket com versão

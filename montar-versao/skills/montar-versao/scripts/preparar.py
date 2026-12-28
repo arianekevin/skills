@@ -28,7 +28,7 @@ $SERVICOS ("caminho:rótulo ..."; padrão sparknectarbi:BI3 e automation-flow:au
 irmãos do nectarcrm). $SEM_TICKET ("DEL-2594 ..."): tickets que ficam fora desta versão a pedido
 (não ganham Versão nem pedem o valor no projeto deles). Saída: 0 ok · 2 uso/validação · 4 falha de API · 5 projeto a confirmar (nada gravado).
 """
-import argparse, base64, concurrent.futures, datetime, hashlib, json, os, re, shlex, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, concurrent.futures, datetime, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 import ambiente
 import tracker_engage as engage
@@ -67,7 +67,9 @@ RESPONSAVEL = os.environ.get("PREPARAR_RESPONSAVEL", "Hugo_Freitas")
 BOT = os.environ.get("PREPARAR_BOT", "Claude Bot")
 PROJETO_DO_BOT = "WEB"
 AVISAR = os.environ.get("PREPARAR_AVISAR", "ariane.casas")
-PEDIDO_DE_LIBERACAO = "precisa liberar para teste quando a build for feita"
+PEDIDO_DE_LIBERACAO = "precisa liberar para teste à mão"
+LIBERACAO_MANUAL = "liberação manual"
+LISTA_DE_COMMITS = "Commits"
 TAGS_FORA_DO_BOT = {"Backlog", "Aguardando produto"}
 RESPONSAVEL_OUTROS = os.environ.get("PREPARAR_RESPONSAVEL_OUTROS", "Claude_Bot")
 PROJETO_DOS_OUTROS, OUTROS_TIPO, OUTROS_PRIORIDADE = "WEB", "bug", "baixa"
@@ -512,33 +514,61 @@ def falta_na_build(secoes, por_sha, ambientes):
     return faltam
 
 
-def estado_dos_outros(atual, faltam):
+def organizador_confere(slug):
+    return bool(BUILD_DE_TESTE.get(slug)) and BUILD_DE_TESTE[slug] == ambiente.BUILDS_DE_TESTE.get(slug)
+
+
+def commits_do_ticket(secoes, por_sha, ambientes):
+    por_repo = {}
+    for sha in dict.fromkeys(sha for x in secoes for it in x["itens"] for sha in it["commits"]):
+        slug = por_sha[sha]["repo"]
+        if organizador_confere(slug) or not (ambientes.get(slug) or {}).get("pulado"):
+            por_repo.setdefault(slug, []).append(sha)
+    return por_repo
+
+
+def motivos_de_gente(secoes, por_repo, faltam):
+    motivos = [it["gente"] for x in secoes for it in x["itens"] if "gente" in it]
+    if faltam:
+        motivos += [f"{slug} sem build de teste para conferir ({', '.join(shas)})" for slug, shas in por_repo.items()
+                    if not organizador_confere(slug)]
+    return "; ".join(dict.fromkeys(motivos))
+
+
+def linhas_de_conferencia(por_repo, gente):
+    linhas = [f"{LIBERACAO_MANUAL.capitalize()}: {gente}", ""] if gente else []
+    if por_repo:
+        marca = f" ({LIBERACAO_MANUAL})" if gente else ""
+        linhas.append(f"{LISTA_DE_COMMITS}{marca}: " + "; ".join(f"{slug} {' '.join(shas)}" for slug, shas in por_repo.items()))
+    return linhas
+
+
+def ja_liberado(chave_do_ticket, gente):
+    anterior = engage.ticket(chave_do_ticket)["description"] or ""
+    return f"{LIBERACAO_MANUAL.capitalize()}: {gente}\n" in anterior or f"\n{LISTA_DE_COMMITS}" not in anterior
+
+
+def estado_dos_outros(chave_do_ticket, atual, esperam_build, gente):
     if atual not in (None, ESTADO, ESTADO_SEM_BUILD):
         return atual
-    return ESTADO_SEM_BUILD if faltam else ESTADO
+    if esperam_build or gente and not (atual == ESTADO and ja_liberado(chave_do_ticket, gente)):
+        return ESTADO_SEM_BUILD
+    return ESTADO
 
 
-def comando_de_liberacao(a, crm):
-    repassadas = ("SEM_TICKET", "SEM_SERVICO", "SEM_CONFERIR_AMBIENTE", "PREPARAR_PROJETOS", "PREPARAR_CONF")
-    variaveis = {"REPO": crm, **{k: os.environ[k] for k in repassadas if os.environ.get(k)}}
-    partes = ["python3", os.path.abspath(__file__), "--versao", a.versao, "--outros", os.path.abspath(a.outros)]
-    for opcao, ids in (("--trocar", a.trocar), ("--manter", a.manter)):
-        partes += [opcao, *ids] if ids else []
-    return " ".join([f"{k}={shlex.quote(v)}" for k, v in variaveis.items()] + [shlex.quote(p) for p in partes])
-
-
-def aviso_de_liberacao(esperando, comando):
+def aviso_de_liberacao(esperando):
     linhas = ["", f"Avisar Ariane: {PEDIDO_DE_LIBERACAO} ({len(esperando)} em {ESTADO_SEM_BUILD})"]
-    for chave_do_ticket, titulo, faltam in esperando:
+    for chave_do_ticket, titulo, gente, faltam in esperando:
         linhas.append(f"  {titulo}: {engage.link(chave_do_ticket) if chave_do_ticket else 'ainda não criado'}")
+        linhas.append(f"    motivo: {gente}")
         linhas += [f"    falta na build: {c['repo']} {c['sha']} {c['assunto']}{c['motivo']}" for c in faltam]
-    return linhas + [f"  Depois da build, passe para {ESTADO} com:", f"    {comando}"]
+    return linhas + [f"  Conferido isso, passe o ticket para {ESTADO} no Engage"]
 
 
-def ja_avisado(chave_do_ticket):
+def ja_avisado(chave_do_ticket, gente):
     avisado = False
     for atividade in engage.atividades(chave_do_ticket):
-        if atividade.get("kind") == "comentario" and PEDIDO_DE_LIBERACAO in (atividade.get("body") or ""):
+        if atividade.get("kind") == "comentario" and f"{PEDIDO_DE_LIBERACAO}: {gente}" in (atividade.get("body") or ""):
             avisado = True
         elif atividade.get("kind") == "mudanca_estado" and (atividade.get("meta") or {}).get("para") == ESTADO:
             avisado = False
@@ -547,11 +577,13 @@ def ja_avisado(chave_do_ticket):
 
 def avisar_nos_tickets(esperando):
     comentados = []
-    for chave_do_ticket, _, faltam in esperando:
-        if ja_avisado(chave_do_ticket):
+    for chave_do_ticket, _, gente, faltam in esperando:
+        if ja_avisado(chave_do_ticket, gente):
             continue
-        linhas = [f"- {c['repo']} `{c['sha']}` {c['assunto']}{c['motivo']}" for c in faltam]
-        engage.comentar(chave_do_ticket, "\n".join([f"@{AVISAR} {PEDIDO_DE_LIBERACAO}.", "", "Ainda fora do ambiente de teste:", *linhas]))
+        linhas = [f"@{AVISAR} {PEDIDO_DE_LIBERACAO}: {gente}"]
+        if faltam:
+            linhas += ["", "Ainda fora do ambiente de teste:", *(f"- {c['repo']} `{c['sha']}` {c['assunto']}{c['motivo']}" for c in faltam)]
+        engage.comentar(chave_do_ticket, "\n".join(linhas))
         comentados.append(chave_do_ticket)
     if comentados:
         print(f"Comentário para @{AVISAR}: {' '.join(comentados)}")
@@ -565,7 +597,7 @@ def titulo_outros(secoes):
     return "Outros ajustes - " + (nomes[0] if len(nomes) == 1 else ", ".join(nomes[:-1]) + " e " + nomes[-1])
 
 
-def outros(a, mat, gravar, ambientes, comando, tem_valor=True):
+def outros(a, mat, gravar, ambientes, tem_valor=True):
     """Valida o agrupamento do agente (arquivo --outros) e cria ou atualiza os tickets no WEB."""
     with open(a.outros) as arquivo:
         plano = json.load(arquivo)["tickets"]
@@ -581,6 +613,9 @@ def outros(a, mat, gravar, ambientes, comando, tem_valor=True):
                 erro(f"seção repetida em mais de um ticket: {x['nome']}")
             vistas.add(x["nome"])
             for it in x["itens"]:
+                if "gente" in it:
+                    it["gente"] = " ".join(it["gente"].split()) if isinstance(it["gente"], str) else ""
+                    it["gente"] or erro(f"\"gente\" sem o motivo (item: {it['testar']})")
                 for sha in it["commits"]:
                     if sha not in por_sha:
                         erro(f"commit {sha} não é da versão (item: {it['testar']})")
@@ -593,7 +628,7 @@ def outros(a, mat, gravar, ambientes, comando, tem_valor=True):
     existentes = {} if not tem_valor else {i["summary"]: i for i in engage.buscar(
         PROJETO_DOS_OUTROS, f"{CAMPO}: {a.versao} Outros ajustes", campos=(CAMPO,), limite=50)
         if i["summary"].startswith("Outros ajustes")}
-    feitos, esperando = [], []
+    feitos, esperando, sozinhos = [], [], []
     for t in plano:
         titulo = titulo_outros(t["secoes"])
         linhas = [f"Ajustes da {a.versao} sem ticket próprio na versão. O que testar:", ""]
@@ -605,12 +640,15 @@ def outros(a, mat, gravar, ambientes, comando, tem_valor=True):
                               for m in [re.search(r"\b([A-Z]{2,5}-\d+)\b", por_sha[sha]["assunto"])] if m})
                 linhas.append(f"- {it['testar']}" + (f" ({', '.join(ref)})" if ref else ""))
             linhas.append("")
-        desc = "\n".join(linhas).rstrip() + "\n"
+        faltam = falta_na_build(t["secoes"], por_sha, ambientes)
+        por_repo = commits_do_ticket(t["secoes"], por_sha, ambientes)
+        gente = motivos_de_gente(t["secoes"], por_repo, faltam)
+        desc = "\n".join(linhas + linhas_de_conferencia(por_repo, gente)).rstrip() + "\n"
         ex = existentes.pop(titulo, None)
         n = sum(len(x["itens"]) for x in t["secoes"])
         chave_do_ticket, atual = (ex["idReadable"], campo(ex, "State")) if ex else (None, None)
-        faltam = falta_na_build(t["secoes"], por_sha, ambientes)
-        estado = estado_dos_outros(atual, faltam)
+        esperam_build = [c for c in faltam if BUILD_DE_TESTE.get(c["repo"])]
+        estado = estado_dos_outros(chave_do_ticket, atual, esperam_build, gente)
         de_para = f"{atual} → {estado}" if atual and atual != estado else estado
         print(f"{chave_do_ticket or 'criar'}: {titulo} ({n} itens) [{de_para}]")
         for c in faltam:
@@ -627,18 +665,23 @@ def outros(a, mat, gravar, ambientes, comando, tem_valor=True):
             chave_do_ticket = engage.criar(PROJETO_DOS_OUTROS, titulo, desc, OUTROS_TIPO, OUTROS_PRIORIDADE,
                                            RESPONSAVEL_OUTROS, {**OUTROS_CAMPOS, CAMPO: a.versao}, estado=estado)
         feitos.append(chave_do_ticket)
-        if espera:
-            esperando.append((chave_do_ticket, titulo, faltam))
+        if espera and gente:
+            esperando.append((chave_do_ticket, titulo, gente, faltam))
+        elif espera:
+            sozinhos.append(chave_do_ticket or titulo)
     for titulo, ex in existentes.items():
         print(f"SOBROU: {ex['idReadable']} ({titulo}) não está mais no agrupamento; trate à mão")
     if gravar:
         print(f"Outros ajustes: {' '.join(feitos)}")
+    if sozinhos:
+        print(f"Esperando a build: {', '.join(sozinhos)}. O organizador passa cada um para {ESTADO} sozinho quando "
+              "todos os commits estiverem no ambiente de teste")
     try:
         if gravar:
             avisar_nos_tickets(esperando)
     finally:
         if esperando:
-            print("\n".join(aviso_de_liberacao(esperando, comando)))
+            print("\n".join(aviso_de_liberacao(esperando)))
 
 
 def carregar_conf():
@@ -1302,7 +1345,7 @@ def main():
         print("  Pergunte a quem acionou e rode de novo com --trocar <IDs> ou --manter <IDs>.")
     if a.plano:
         if a.outros:
-            outros(a, mat, False, ambientes, comando_de_liberacao(a, crm), tem_valor)
+            outros(a, mat, False, ambientes, tem_valor)
         print("(plano: nada gravado)")
         return
     if a_confirmar or outra_linha:
@@ -1313,7 +1356,7 @@ def main():
     print(f"Pronto: {a.versao} em {len(entram)} tickets; ticket de versão {pid}")
     print(engage.link(pid))
     if a.outros:
-        outros(a, mat, True, ambientes, comando_de_liberacao(a, crm))
+        outros(a, mat, True, ambientes)
 
 
 if __name__ == "__main__":
