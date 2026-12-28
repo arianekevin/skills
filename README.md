@@ -323,7 +323,8 @@ Versão e hotfix sem levar a alpha inteira. Tudo entra na alpha primeiro; daí:
   - cria a versão no campo Versão;
   - põe nela os tickets não encerrados (inclusive Reprovado), de todo projeto com o campo Versão
     menos o PID, que têm commit no ramo de teste (alpha ou homolog) de um projeto que
-    sobe na segunda. Ticket aberto da versão anterior sem commit depois da última tag fica nela;
+    sobe na segunda. Ticket aberto da versão anterior sem commit depois da última tag fica nela,
+    e código que já saiu em hotfix não conta como novo;
   - imprime um mapa do que entra e do que fica fora, agrupado por motivo;
   - abre o ticket de versão para a infra, datado na próxima segunda.
 

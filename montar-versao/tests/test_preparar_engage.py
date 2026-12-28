@@ -505,7 +505,7 @@ class QuemEntraNoPlano(ComClones):
         self.assertIn("Entram (0):\n", saida)
         self.assertNotIn("WEB-654", saida)
 
-    def test_pendente_sem_versao_do_hotfix_da_anterior_entra(self):
+    def test_pendente_do_hotfix_da_anterior_nao_entra_nem_sem_versao_no_campo(self):
         self.falso.buscas["WEB"] = []
         self.git(self.crm, "checkout", "-q", "-b", "hotfix/v26.4.016.1", "v26.4.016")
         self.git(self.crm, "commit", "-q", "--allow-empty", "-m", "DEL-660 WEB-661 WEB-662 fix: urgente")
@@ -514,9 +514,100 @@ class QuemEntraNoPlano(ComClones):
         na_busca(self.falso, "WEB-661", "Em teste", versao="v26.4.015")
         na_busca(self.falso, "WEB-662", "Aprovado")
         saida, _ = self.plano()
-        self.assertIn("  Entra (1):\n    código num hotfix da v26.4.016, sem versão no campo (1): DEL-660\n", saida)
-        self.assertIn("  DEL-660  nectarcrm (hotfix v26.4.016.1, sem versão)", saida)
-        self.assertIn("validação pendente (1): v26.4.016.1: WEB-661\n", saida)
+        self.assertIn("  Entra (0):\n  Fica fora (2):\n    código já publicado, validação pendente (2): "
+                      "v26.4.016.1: DEL-660 WEB-661\n", saida)
+
+    def gravar_arquivo(self, repo, conteudo, mensagem):
+        self.escrever(repo, conteudo)
+        self.commit(repo, mensagem)
+
+    def escrever(self, repo, conteudo):
+        with open(os.path.join(repo, "arquivo.txt"), "w") as arquivo:
+            arquivo.write(conteudo)
+        self.git(repo, "add", "arquivo.txt")
+
+    def hotfix_com_conflito(self, repo, *opcoes):
+        self.gravar_arquivo(repo, "só na alpha\n", "chore: contexto que o hotfix não leva")
+        self.gravar_arquivo(repo, "só na alpha\ncorrigido\n", "DEL-701 fix: urgente")
+        self.git(repo, "branch", "-f", "alpha-local")
+        self.git(repo, "checkout", "-q", "-b", "hotfix/v26.4.016.1", "v26.4.016")
+        conflito = subprocess.run(["git", "-C", repo, "-c", "user.name=Teste", "-c", "user.email=teste@exemplo.com",
+                                   "cherry-pick", *opcoes, "alpha-local"], capture_output=True)
+        self.assertNotEqual(conflito.returncode, 0)
+        self.escrever(repo, "corrigido\n")
+        self.git(repo, "-c", "core.editor=true", "cherry-pick", "--continue")
+        self.git(repo, "tag", "v26.4.016.1")
+        self.git(repo, "checkout", "-q", "alpha-local")
+
+    def test_codigo_que_saiu_em_hotfix_nao_conta_como_novo(self):
+        self.falso.buscas["WEB"] = []
+        self.hotfix_com_conflito(self.crm, "-x")
+        self.sobra("DEL-701", "Reprovado")
+        saida, _ = self.plano()
+        self.assertIn("  Entra (0):\n  Fica fora (1):\n    código já saiu em hotfix, sem commit novo (1): v26.4.016.1: DEL-701\n", saida)
+        self.rodar()
+        self.assertEqual([c[1] for c in self.falso.escritas() if c[0] == "PATCH"], [])
+
+    def test_commit_do_ticket_depois_do_hotfix_faz_entrar(self):
+        self.falso.buscas["WEB"] = []
+        self.hotfix_com_conflito(self.crm, "-x")
+        self.commit(self.crm, "DEL-701 fix: ajuste depois do hotfix")
+        self.sobra("DEL-701", "Reprovado")
+        saida, _ = self.plano()
+        self.assertIn("  Entra (1):\n    código no ramo de teste, ainda sem tag (1): DEL-701\n  Fica fora (0):\n", saida)
+
+    def test_hotfix_do_servico_fora_do_ramo_e_sem_trailer_conta_como_publicado(self):
+        self.falso.buscas["WEB"] = []
+        bi = self.servico_com_a_tag_da_anterior("chore: antigo")
+        self.hotfix_com_conflito(bi)
+        no_engage(self.falso, "DEL-701", "Aprovado")
+        saida, _ = self.plano()
+        self.assertIn("    código já saiu em hotfix, sem commit novo (1): v26.4.016.1: DEL-701\n", saida)
+        self.assertIn("Entram (0):\n", saida)
+
+    def test_hotfix_tagueado_no_proprio_ramo_de_teste_conta_como_publicado(self):
+        self.falso.buscas["WEB"] = []
+        self.commit(self.crm, "DEL-702 fix: saiu no hotfix")
+        self.git(self.crm, "tag", "v26.4.016.1")
+        self.commit(self.crm, "DEL-703 fix: depois do hotfix")
+        for chave in ("DEL-702", "DEL-703"):
+            na_busca(self.falso, chave, "Em teste")
+        saida, _ = self.plano()
+        self.assertIn("    código no ramo de teste, ainda sem tag (1): DEL-703\n", saida)
+        self.assertIn("    código já saiu em hotfix, sem commit novo (1): v26.4.016.1: DEL-702\n", saida)
+
+    def test_merge_so_conta_como_publicado_quando_tudo_que_trouxe_saiu(self):
+        self.falso.buscas["WEB"] = []
+        self.git(self.crm, "branch", "-f", "principal")
+        for chave, extra in (("DEL-704", False), ("DEL-705", True)):
+            self.git(self.crm, "checkout", "-q", "-b", chave, "v26.4.016")
+            self.git(self.crm, "commit", "-q", "--allow-empty", "-m", f"fix: parte da {chave.lower().replace('-', ' ')}")
+            self.git(self.crm, "tag", f"pedaco-{chave}")
+            if extra:
+                self.git(self.crm, "commit", "-q", "--allow-empty", "-m", "fix: parte que não saiu")
+            self.git(self.crm, "checkout", "-q", "principal")
+            self.git(self.crm, "merge", "-q", "--no-ff", "-m", f"Merge branch '{chave}'", chave)
+        self.git(self.crm, "update-ref", "refs/remotes/origin/alpha", "HEAD")
+        self.git(self.crm, "checkout", "-q", "-b", "hotfix/v26.4.016.1", "v26.4.016")
+        self.git(self.crm, "cherry-pick", "-x", "--allow-empty", "pedaco-DEL-704", "pedaco-DEL-705")
+        self.git(self.crm, "tag", "v26.4.016.1")
+        for chave in ("DEL-704", "DEL-705"):
+            na_busca(self.falso, chave, "Em teste")
+        saida, _ = self.plano()
+        self.assertIn("    código no ramo de teste, ainda sem tag (1): DEL-705\n", saida)
+        self.assertIn("    código já saiu em hotfix, sem commit novo (1): v26.4.016.1: DEL-704\n", saida)
+
+    def test_material_dos_outros_ajustes_nao_repete_o_que_saiu_em_hotfix(self):
+        self.falso.buscas["WEB"] = []
+        self.commit(self.crm, "fix: sem ticket, saiu no hotfix")
+        self.git(self.crm, "branch", "-f", "alpha-local")
+        self.git(self.crm, "checkout", "-q", "-b", "hotfix/v26.4.016.1", "v26.4.016")
+        self.git(self.crm, "cherry-pick", "-x", "--allow-empty", "alpha-local")
+        self.git(self.crm, "tag", "v26.4.016.1")
+        self.git(self.crm, "checkout", "-q", "alpha-local")
+        self.commit(self.crm, "fix: sem ticket, novo")
+        saida, _ = self.plano("--outros-material")
+        self.assertEqual([c["assunto"] for c in json.loads(saida)], ["fix: sem ticket, novo"])
 
     def sobra(self, chave, estado, versao="v26.4.016"):
         no_engage(self.falso, chave, estado, versao)

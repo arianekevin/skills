@@ -116,7 +116,7 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
 4. **Outros ajustes.** Depois que nada está `A CONFIRMAR`, cubra o que sobe sem ticket na
    versão: só o que entrou sem tracking, os commits que não citam ticket nenhum (do CRM e
    dos serviços que entram). Commit que cita ticket (WEB, IN, LAT, DEL, PRD...) é testado
-   pelo dele, mesmo fora desta versão. Para cada área, o QA recebe o que pode ter sido
+   pelo dele, mesmo fora desta versão. Commit que já saiu em hotfix fica fora do material. Para cada área, o QA recebe o que pode ter sido
    impactado. Não é o detalhe do commit. Exemplo: um LAT mexeu no filtro da listagem de
    contatos, então o item é "Listagens de contatos".
    Os tickets de "Outros ajustes" saem no WEB com Responsável Claude Bot (pessoa do projeto
@@ -177,12 +177,21 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
 
 **Sobra da versão anterior.** Ticket em aberto com a versão principal anterior no campo
 (`vYY.T.NNN` ou `vueYY.T.NNN`) só recebe a nova se tem commit no ramo de teste ainda fora da
-última tag de versão, num projeto que sobe na versão. Sem isso ele fica na anterior, com o campo
+última tag de versão, hotfix incluído, num projeto que sobe na versão. Sem isso ele fica na anterior, com o campo
 intocado, em qualquer estado: código que já saiu na tag, só PR aberto, commit só em projeto `fora`,
 só o link de um projeto sem clone no texto, ou nenhum código. O mapa mostra cada um em `Fica fora`.
 
-Ticket em estado de validação, sem versão no campo, cujo código saiu num hotfix da principal
-anterior (`vYY.T.NNN.H`) entra na nova.
+**Código que já saiu em hotfix não conta como novo.** Vale para qualquer ticket, em qualquer estado,
+com ou sem versão no campo, no CRM e nos serviços que recebem a tag dele. O script olha os hotfixes da
+última principal do projeto em diante, dentro ou fora do ramo de teste, e compara commit a commit:
+- o mesmo commit está na tag;
+- um commit da tag diz `cherry picked from commit <sha>`;
+- um commit da tag tem o mesmo assunto e a mesma data de autoria (cherry-pick sem `-x`, ou com conflito resolvido).
+
+Se todos os commits do ticket já saíram, ele não entra e o campo não muda: o mapa mostra "código já
+saiu em hotfix, sem commit novo", com a tag. Um commit do ticket fora dos hotfixes basta para entrar.
+Merge conta como publicado quando tudo que ele trouxe já saiu. Commit refeito à mão no hotfix, com
+outra data e sem o trailer, não é reconhecido e segue contando como novo.
 
 Estados de validação: Commit feito, Apto para teste, Em teste, Reprovado e Aguardando resposta.
 Ticket nesses estados com código publicado em tag mais antiga **não** muda de versão: só aparece
@@ -227,6 +236,7 @@ vale para "Apto para teste".
 do que entra e do que fica fora, uma linha por motivo. Mostre-o inteiro a quem acionou: é nele que
 se vê o que está ou não subindo. Ficam fora:
 - só PR aberto, com o número do PR, agrupado pelo projeto;
+- código já saiu em hotfix, sem commit novo, agrupado pela tag;
 - em aberto na versão anterior, sem commit novo: fica nela, agrupado pela versão do campo;
 - código já publicado em tag anterior e validação ainda pendente, agrupado pela tag;
 - outra versão no campo, sem código achado;

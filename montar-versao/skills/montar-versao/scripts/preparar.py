@@ -46,6 +46,7 @@ LIMITE_DE_PENDENTES = 5000
 CONSULTAS_EM_PARALELO = 6
 FORA_SO_PR = "pendente, só PR aberto"
 FORA_PUBLICADO = "código já publicado, validação pendente"
+FORA_HOTFIX = "código já saiu em hotfix, sem commit novo"
 FORA_SOBRA = "fica na versão anterior, sem commit novo"
 FORA_ENCERRADO = "citado no código, mas encerrado"
 FORA_SEM_CAMPO = "projeto sem o campo Versão"
@@ -56,7 +57,7 @@ FORA_NAO_SOBE = "só em projeto que não sobe na versão"
 FORA_OUTRA_LINHA = "fica na versão de outra linha"
 FORA_A_PEDIDO = "fora a pedido (SEM_TICKET)"
 FORA_SEM_CODIGO = "com outra versão no campo, sem código achado"
-MOTIVOS_DE_FORA = (FORA_SO_PR, FORA_SOBRA, FORA_PUBLICADO, FORA_SEM_CODIGO, FORA_ENCERRADO, FORA_SEM_CAMPO, FORA_NAO_ACHADO, FORA_PID,
+MOTIVOS_DE_FORA = (FORA_SO_PR, FORA_HOTFIX, FORA_SOBRA, FORA_PUBLICADO, FORA_SEM_CODIGO, FORA_ENCERRADO, FORA_SEM_CAMPO, FORA_NAO_ACHADO, FORA_PID,
                    FORA_DO_PEDIDO, FORA_NAO_SOBE, FORA_OUTRA_LINHA, FORA_A_PEDIDO)
 ESTADOS_ENCERRADOS = ("Finalizado", "Cancelado", "Duplicado", "Done")
 CAMPO = "Versão"
@@ -306,15 +307,60 @@ def imagem_do_servico(repo, slug, versao):
     return mais_recente_da(repo, versao)
 
 
-def ids_em_commits(repo, ramo, base, producao=()):
+def marcas_dos_hotfixes(repo, base, versao):
+    marcas = {}
+    if not chave(base):
+        return marcas
+    mapa = tags_de_versao(repo)
+    hotfixes = [t for t in mapa if len(chave(t)) == 4 and chave(base)[:3] <= chave(t)[:3] < chave(versao)]
+    for tag in sorted(hotfixes, key=chave):
+        log = git(repo, "log", "--format=%x1e%H%x1f%at %s%x1f%b", f"refs/tags/{tag_real(repo, base)}..refs/tags/{mapa[tag]}")
+        for bloco in log.split("\x1e")[1:]:
+            sha, autoria, corpo = bloco.split("\x1f")
+            for marca in (sha, autoria, *re.findall(r"cherry picked from commit ([0-9a-f]{40})", corpo)):
+                marcas.setdefault(marca, tag)
+    return marcas
+
+
+def publicados_em_hotfix(repo, base, versao, fim):
+    marcas = marcas_dos_hotfixes(repo, base, versao)
+    if not marcas:
+        return {}
+    excluir = f"^refs/tags/{tag_real(repo, base)}"
+    publicados, merges = {}, []
+    for linha in git(repo, "log", "--format=%H%x1f%P%x1f%at %s", fim, excluir).split("\n")[:-1]:
+        sha, pais, autoria = linha.split("\x1f")
+        tag = marcas.get(sha) or marcas.get(autoria)
+        if tag:
+            publicados[sha] = tag
+        elif " " in pais:
+            merges.append(sha)
+    for sha in merges:
+        trazidos = git(repo, "rev-list", "--no-merges", sha, f"^{sha}^1", excluir).split()
+        if trazidos and all(c in publicados for c in trazidos):
+            publicados[sha] = max((publicados[c] for c in trazidos), key=chave)
+    return publicados
+
+
+def ids_em_commits(repo, ramo, base, producao=(), em_hotfix=None):
     """IDs citados nos commits do ramo de teste que a última versão ainda não tem."""
     ramos = git(repo, "branch", "-r", "--format=%(refname:short)").split()
     if base:
         excluir = f"refs/tags/{tag_real(repo, base)}"
     else:
         excluir = next((r for r in ("origin/master", "origin/main") if r in ramos and r != ramo), None)
-    log = git(repo, "log", f"{excluir}..{ramo}" if excluir else ramo, *producao, "--since=90 days ago", "--format=%B")
-    return chaves_citadas(log)
+    log = git(repo, "log", f"{excluir}..{ramo}" if excluir else ramo, *producao, "--since=90 days ago", "--format=%x1e%H%x1f%B")
+    novos, de_hotfix = [], {}
+    for bloco in log.split("\x1e")[1:]:
+        sha, corpo = bloco.split("\x1f")
+        tag = (em_hotfix or {}).get(sha)
+        if not tag:
+            novos.append(corpo)
+            continue
+        for i in chaves_citadas(corpo):
+            de_hotfix[i] = max(tag, de_hotfix.get(i, tag), key=chave)
+    ids = chaves_citadas("\n".join(novos))
+    return ids, {i: tag for i, tag in de_hotfix.items() if i not in ids}
 
 
 def ids_em_prs(repo_slug):
@@ -368,14 +414,14 @@ def no_ambiente(repo, sha, revisao):
     return subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", sha, revisao], capture_output=True).returncode == 0
 
 
-def commits_da_versao(repo, base, fim, *producao):
+def commits_da_versao(repo, base, fim, *producao, em_hotfix=()):
     """Commits (sem merge e sem bump) de base..fim: [{sha, assunto, corpo, arquivos}]."""
     saida = git(repo, "log", "--no-merges", f"refs/tags/{tag_real(repo, base)}..{fim}" if base else fim, *producao, "--since=90 days ago",
-                "--format=%x1e%h%x1f%s%x1f%b%x1f", "--name-only")
+                "--format=%x1e%H%x1f%h%x1f%s%x1f%b%x1f", "--name-only")
     commits = []
     for bloco in saida.split("\x1e")[1:]:
-        sha, assunto, corpo, arquivos = bloco.split("\x1f")
-        if assunto.startswith(ASSUNTOS_DE_BUMP):
+        completo, sha, assunto, corpo, arquivos = bloco.split("\x1f")
+        if assunto.startswith(ASSUNTOS_DE_BUMP) or completo in em_hotfix:
             continue
         commits.append({"sha": sha, "assunto": assunto, "corpo": corpo.strip(),
                         "arquivos": [l for l in arquivos.split("\n") if l.strip()]})
@@ -397,7 +443,8 @@ def material_outros(crm, crm_slug, clones, servicos, versao, entram):
             base = base_propria(repo, s, versao)
         else:
             base = base_no_ramo(repo, ramo_da_versao(repo, s), versao)
-        for c in commits_da_versao(repo, base, fim, *ramos_de_producao(s)):
+        em_hotfix = publicados_em_hotfix(repo, base, versao, fim)
+        for c in commits_da_versao(repo, base, fim, *ramos_de_producao(s), em_hotfix=em_hotfix):
             # Outros ajustes = o que entrou sem tracking: commit que cita qualquer ticket
             # (WEB, IN, LAT, DEL, PRD...) é testado pelo dele, esteja ou não nesta versão.
             if re.search(r"\b[A-Z][A-Z0-9]+-\d+\b", f"{c['assunto']} {c['corpo']}"):
@@ -884,9 +931,8 @@ def separar_so_pr(achados, com_commit):
     return so_pr
 
 
-def motivos_de_entrada(anterior, versao):
+def motivos_de_entrada(versao):
     return (("commit", "código no ramo de teste, ainda sem tag"), ("citado", "projeto sem clone, citado no ticket"),
-            ("hotfix", f"código num hotfix da {anterior}, sem versão no campo"),
             ("campo", f"já com a {versao} no campo, sem código novo"))
 
 
@@ -1008,7 +1054,7 @@ def main():
     clones = clones_locais(os.path.dirname(crm))
     clones[crm_slug] = crm
     achados = {}  # slug -> {id: ["commit", "PR #1"]}
-    chave_antiga, vistos, fica_fora = {}, set(), {}
+    chave_antiga, vistos, fica_fora, so_hotfix = {}, set(), {}, {}
     for s in sorted(set(clones) | set(citados)):
         if s in clones:
             repo = clones[s]
@@ -1017,9 +1063,12 @@ def main():
                 continue
             buscar(repo)
             base = ultima_principal(repo, antes_de=a.versao) if s == crm_slug else base_do_servico(repo, s, ramo, a.versao)[0]
-            commits = set() if so_git else ids_em_commits(repo, ramo, base, ramos_de_producao(s))
+            commits, de_hotfix = set(), {}
+            if not so_git:
+                em_hotfix = {} if conf.get(s, ("",))[0] == "fora" else publicados_em_hotfix(repo, base, a.versao, ramo)
+                commits, de_hotfix = ids_em_commits(repo, ramo, base, ramos_de_producao(s), em_hotfix)
         else:
-            ramo, commits = None, set()
+            ramo, commits, de_hotfix = None, set(), {}
         try:
             prs = {} if so_git else ids_em_prs(f"{WORKSPACE}/{s}")
         except SystemExit:
@@ -1028,8 +1077,8 @@ def main():
             print(f"AVISO: {s}: PRs não lidos (sem acesso?); fica pelo que o ticket cita", file=sys.stderr)
             prs = {}
         if not so_git:
-            novos, nao_entram = tickets_citados((commits | set(prs)) - vistos, por_id)
-            vistos |= commits | set(prs)
+            novos, nao_entram = tickets_citados((commits | set(de_hotfix) | set(prs)) - vistos, por_id)
+            vistos |= commits | set(de_hotfix) | set(prs)
             for motivo, grupos in nao_entram.items():
                 for grupo, nomes in grupos.items():
                     for nome in nomes:
@@ -1043,6 +1092,10 @@ def main():
                 commits.add(atual)
             if antiga in prs:
                 prs.setdefault(atual, prs[antiga])
+            if antiga in de_hotfix:
+                de_hotfix.setdefault(atual, de_hotfix[antiga])
+        for i in set(de_hotfix) & set(por_id):
+            so_hotfix[i] = max(de_hotfix[i], so_hotfix.get(i, de_hotfix[i]), key=chave)
         for i in por_id:
             onde = (["commit"] if i in commits else []) + (["PR " + ", ".join(f"#{n}" for n in prs[i])] if i in prs else [])
             if not onde and i not in sobras and i in citados.get(s, ()) and s not in clones and campo(por_id[i], "State") == ESTADO:
@@ -1110,10 +1163,6 @@ def main():
         for i, tag in achadas.items():
             if i not in publicados or chave(tag) > chave(publicados[i][0]):
                 publicados[i] = (tag, s)
-    for i, (tag, s) in publicados.items():
-        if anterior and tag.startswith(anterior + ".") and not campo(por_id[i], CAMPO):
-            origem[i] = [f"{s} (hotfix {tag}, sem versão)"]
-            tipos[i] = {"hotfix"}
     for i in set(na_versao) | {i for i in prs_abertos if campo(por_id[i], CAMPO) == a.versao}:
         if i not in origem and i not in so_fora:
             origem[i] = [f"já com a {a.versao} no campo"]
@@ -1144,10 +1193,12 @@ def main():
     for i in so_fora:
         if i not in origem and i not in prs_abertos:
             agrupar(fica_fora, FORA_NAO_SOBE, i, ", ".join(s for s in achados if i in achados[s]))
-    for i in set(sobras) - set(origem) - set(so_fora) - set(prs_abertos):
+    for i in set(so_hotfix) - set(origem) - set(so_fora) - set(prs_abertos):
+        agrupar(fica_fora, FORA_HOTFIX, i, so_hotfix[i])
+    for i in set(sobras) - set(so_hotfix) - set(origem) - set(so_fora) - set(prs_abertos):
         agrupar(fica_fora, FORA_SOBRA, i, campo(por_id[i], CAMPO))
     sem_codigo = []
-    for i in set(pendentes) - set(sobras) - set(origem) - set(so_fora) - set(prs_abertos):
+    for i in set(pendentes) - set(sobras) - set(so_hotfix) - set(origem) - set(so_fora) - set(prs_abertos):
         if i in publicados:
             agrupar(fica_fora, FORA_PUBLICADO, i, publicados[i][0])
         elif campo(por_id[i], CAMPO):
@@ -1156,7 +1207,7 @@ def main():
             sem_codigo.append(i)
     entradas = {}
     for i in entram:
-        motivo = next(texto for tipo, texto in motivos_de_entrada(anterior, a.versao) if tipo in tipos[i])
+        motivo = next(texto for tipo, texto in motivos_de_entrada(a.versao) if tipo in tipos[i])
         agrupar(entradas, motivo, i)
 
     servicos_slug = [s for s in sorted(achados) if s != crm_slug and conf.get(s, ("",))[0] == "entra"
@@ -1209,7 +1260,7 @@ def main():
     print(f"Versão:  {a.versao}  (campo {CAMPO}: {'criar em ' + ', '.join(faltam_valor) if faltam_valor else 'já existe'})")
     print(f"Subida:  {nome_do_dia(subida)} {subida:%d/%m}" + ("" if com_app else " (só insider, sem App)"))
     print(f"Mapa da {a.versao}:")
-    print("\n".join(linhas_do_mapa("Entra", entradas, [texto for _, texto in motivos_de_entrada(anterior, a.versao)])
+    print("\n".join(linhas_do_mapa("Entra", entradas, [texto for _, texto in motivos_de_entrada(a.versao)])
                     + linhas_do_mapa("Fica fora", fica_fora, MOTIVOS_DE_FORA)))
     if sem_codigo:
         print(f"  Em estado de validação, sem versão e sem código achado ({len(sem_codigo)}): {contagem_por_projeto(sem_codigo)}")
