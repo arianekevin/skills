@@ -4,7 +4,7 @@
   preparar.py --versao vYY.T.NNN [--plano] [--montagem]
 
 1. Cria o valor <versão> no campo "Versão" do WEB e do PID (cada projeto tem o seu).
-2. Acha os tickets WEB em qualquer estado não encerrado (inclusive Reprovado) que têm commit na
+2. Acha os tickets em qualquer estado não encerrado (inclusive Reprovado) que têm commit na
    alpha ainda fora da última versão, ou PR aberto para a alpha, no nectarcrm ou num serviço que
    sobe junto (sparknectarbi, automation-flow). Põe a versão no campo "Versão" deles.
    Serviço com commit no ramo de teste que a última principal dele não tem entra na versão
@@ -28,18 +28,32 @@ $SERVICOS ("caminho:rótulo ..."; padrão sparknectarbi:BI3 e automation-flow:au
 irmãos do nectarcrm). $SEM_TICKET ("DEL-2594 ..."): tickets que ficam fora desta versão a pedido
 (não ganham Versão nem pedem o valor no projeto deles). Saída: 0 ok · 2 uso/validação · 4 falha de API · 5 projeto a confirmar (nada gravado).
 """
-import argparse, base64, datetime, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, concurrent.futures, datetime, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 import tracker_engage as engage
 
 BB = "https://api.bitbucket.org/2.0/repositories"
-PROJETOS_ENGAGE = tuple(os.environ.get("PREPARAR_PROJETOS", "WEB").replace(",", " ").split())
 PROJETOS_FORA_DO_ENGAGE = ("IN",)
-PROJETOS = PROJETOS_ENGAGE + tuple(k for k in PROJETOS_FORA_DO_ENGAGE if k not in PROJETOS_ENGAGE)
+PREFIXOS_QUE_NAO_SAO_TICKET = ("UTF", "SHA", "ISO")
 PROJETO_DA_VERSAO = "PID"
 DIAS_DE_APTO = 90
 ESTADO = "Apto para teste"
 ESTADOS_DA_BUSCA = (ESTADO, "Aprovado")
+ESTADOS_DE_VALIDACAO = ("Commit feito", ESTADO, "Em teste", "Reprovado", "Aguardando resposta")
+LIMITE_DE_PENDENTES = 5000
+CONSULTAS_EM_PARALELO = 6
+FORA_PUBLICADO = "código já publicado, validação pendente"
+FORA_ENCERRADO = "citado no código, mas encerrado"
+FORA_SEM_CAMPO = "projeto sem o campo Versão"
+FORA_NAO_ACHADO = "ticket não encontrado no Engage"
+FORA_PID = "ticket PID não troca de versão"
+FORA_DO_PEDIDO = "projeto fora do PREPARAR_PROJETOS"
+FORA_NAO_SOBE = "só em projeto que não sobe na versão"
+FORA_OUTRA_LINHA = "fica na versão de outra linha"
+FORA_A_PEDIDO = "fora a pedido (SEM_TICKET)"
+FORA_SEM_CODIGO = "com outra versão no campo, sem código achado"
+MOTIVOS_DE_FORA = (FORA_PUBLICADO, FORA_SEM_CODIGO, FORA_ENCERRADO, FORA_SEM_CAMPO, FORA_NAO_ACHADO, FORA_PID,
+                   FORA_DO_PEDIDO, FORA_NAO_SOBE, FORA_OUTRA_LINHA, FORA_A_PEDIDO)
 ESTADOS_ENCERRADOS = ("Finalizado", "Cancelado", "Duplicado", "Done")
 CAMPO = "Versão"
 PID_TIPO, PID_PRIORIDADE, PID_CAMPOS = "tarefa", "critica", {"Projeto": "Release e CI/CD"}
@@ -247,27 +261,40 @@ def clones_locais(pasta):
 
 
 def ids_em_commits(repo, ramo, base):
-    """IDs WEB/IN citados nos commits do ramo de teste que a última versão ainda não tem."""
+    """IDs citados nos commits do ramo de teste que a última versão ainda não tem."""
     ramos = git(repo, "branch", "-r", "--format=%(refname:short)").split()
     if base:
         excluir = f"refs/tags/{tag_real(repo, base)}"
     else:
         excluir = next((r for r in ("origin/master", "origin/main") if r in ramos and r != ramo), None)
     log = git(repo, "log", f"{excluir}..{ramo}" if excluir else ramo, "--since=90 days ago", "--format=%B")
-    return set(re.findall(r"\b((?:%s)-\d+)\b" % "|".join(PROJETOS), log.upper()))
+    return chaves_citadas(log)
 
 
 def ids_em_prs(repo_slug):
-    """IDs WEB/IN no título ou na branch dos PRs abertos para alpha, development ou homolog."""
+    """IDs no título ou na branch dos PRs abertos para alpha, development ou homolog."""
     prs = bb(f"{repo_slug}/pullrequests",
              {"q": 'state="OPEN" AND (destination.branch.name="alpha" OR destination.branch.name="development" OR destination.branch.name="homolog")',
               "pagelen": 50, "fields": "next,values.id,values.title,values.source.branch.name"})
     achados = {}
     for pr in prs:
-        texto = f"{pr['title']} {pr['source']['branch']['name']}".upper()
-        for i in set(re.findall(r"\b((?:%s)-\d+)\b" % "|".join(PROJETOS), texto)):
+        for i in chaves_citadas(f"{pr['title']} {pr['source']['branch']['name']}"):
             achados.setdefault(i, []).append(pr["id"])
     return achados
+
+
+def publicado_em(repo, chaves, antes_de):
+    mapa = tags_de_versao(repo)
+    tags = sorted((t for t in mapa if RE_BACKEND.match(t) and chave(t)[:3] < chave(antes_de)), key=chave)
+    achadas, faltam = {}, set(chaves)
+    while tags and faltam:
+        tag = tags.pop()
+        anteriores = [f"refs/tags/{mapa[t]}" for t in tags]
+        log = git(repo, "log", f"refs/tags/{mapa[tag]}", "--since=400 days ago", "--format=%B", "--not", *anteriores)
+        nesta = faltam & set(re.findall(r"\b[A-Z][A-Z0-9]+-\d+\b", log.upper()))
+        achadas.update(dict.fromkeys(nesta, tag))
+        faltam -= nesta
+    return achadas
 
 
 def commits_da_versao(repo, base, fim):
@@ -295,7 +322,6 @@ def material_outros(crm, crm_slug, clones, servicos, versao, entram):
             else ramo_da_versao(repo, s)
         base = ultima_principal(repo, antes_de=versao) if s == crm_slug else base_no_ramo(repo, ramo_da_versao(repo, s), versao)
         for c in commits_da_versao(repo, base, fim):
-            ids = set(re.findall(r"\b((?:%s)-\d+)\b" % "|".join(PROJETOS), f"{c['assunto']} {c['corpo']}".upper()))
             # Outros ajustes = o que entrou sem tracking: commit que cita qualquer ticket
             # (WEB, IN, LAT, DEL, PRD...) é testado pelo dele, esteja ou não nesta versão.
             if re.search(r"\b[A-Z][A-Z0-9]+-\d+\b", f"{c['assunto']} {c['corpo']}"):
@@ -413,8 +439,33 @@ def valor_existe(versao, projeto=PROJETO_DOS_VALORES):
     return versao in engage.valores(projeto, CAMPO)
 
 
+def projeto_de(chave_do_ticket):
+    return chave_do_ticket.split("-")[0]
+
+
+def ordenar(chaves):
+    return sorted(chaves, key=lambda i: (projeto_de(i), int(i.split("-")[1])))
+
+
+def projetos_da_versao():
+    pedidos = os.environ.get("PREPARAR_PROJETOS", "").replace(",", " ").split()
+    return pedidos or [k for k in engage.projetos() if k != PROJETO_DA_VERSAO and engage.campo_do_projeto(k, CAMPO)]
+
+
+def chaves_citadas(texto):
+    conhecidos = {*engage.projetos(), *PROJETOS_FORA_DO_ENGAGE}
+    citadas = {i for i in re.findall(r"\b[A-Z][A-Z0-9]*-\d+\b", texto.upper()) if projeto_de(i) in conhecidos}
+    outras = {i for i in re.findall(r"\b[A-Z]{2,5}-\d+\b", texto) if projeto_de(i) not in PREFIXOS_QUE_NAO_SAO_TICKET}
+    return citadas | outras
+
+
+def em_paralelo(funcao, itens):
+    with concurrent.futures.ThreadPoolExecutor(CONSULTAS_EM_PARALELO) as executor:
+        return list(executor.map(funcao, itens))
+
+
 def projetos_com_o_campo(extras=()):
-    return [k for k in dict.fromkeys(PROJETOS_ENGAGE + (PROJETO_DA_VERSAO,) + tuple(extras))
+    return [k for k in dict.fromkeys((PROJETO_DOS_VALORES, PROJETO_DA_VERSAO) + tuple(extras))
             if engage.campo_do_projeto(k, CAMPO)]
 
 
@@ -422,40 +473,63 @@ def projetos_sem_o_valor(versao, extras=()):
     return [k for k in projetos_com_o_campo(extras) if not valor_existe(versao, k)]
 
 
+def motivo_do_projeto(projeto):
+    if projeto not in engage.projetos():
+        return FORA_NAO_ACHADO
+    if projeto == PROJETO_DA_VERSAO:
+        return FORA_PID
+    if not engage.campo_do_projeto(projeto, CAMPO):
+        return FORA_SEM_CAMPO
+    return None
+
+
+def agrupar(mapa, motivo, nome, grupo=""):
+    mapa.setdefault(motivo, {}).setdefault(grupo, set()).add(nome)
+
+
 def tickets_citados(citados, por_id):
-    achados, avisos = {}, []
-    for citada in sorted(citados):
-        if citada in por_id or citada.split("-")[0] not in PROJETOS_ENGAGE:
+    achados, fora, consultar = {}, {}, []
+    pedidos = projetos_da_versao()
+    for citada in ordenar(set(citados) - set(por_id)):
+        motivo = motivo_do_projeto(projeto_de(citada))
+        if not motivo and projeto_de(citada) not in pedidos:
+            motivo = FORA_DO_PEDIDO
+        if motivo:
+            agrupar(fora, motivo, citada)
+        else:
+            consultar.append(citada)
+    for citada, atual in zip(consultar, em_paralelo(engage.achar, consultar)):
+        if not atual:
+            agrupar(fora, FORA_NAO_ACHADO, citada)
             continue
-        atual = engage.achar(citada)
-        if not atual or atual["idReadable"] in por_id or campo(atual, "State") in ESTADOS_ENCERRADOS:
-            continue
-        chave_atual = atual["idReadable"]
-        projeto_atual = chave_atual.split("-")[0]
-        nome = citada if chave_atual == citada else f"{citada} virou {chave_atual}"
-        if projeto_atual == PROJETO_DA_VERSAO:
-            avisos.append(f"{nome}: ticket {PROJETO_DA_VERSAO} não troca de versão; fica fora da versão")
-            continue
-        if not engage.campo_do_projeto(projeto_atual, CAMPO):
-            avisos.append(f"{nome}, num projeto sem o campo {CAMPO}; fica fora da versão")
-            continue
-        achados[citada] = {**atual, "pelo_codigo": True}
-    return achados, avisos
+        chave_atual, estado = atual["idReadable"], campo(atual, "State")
+        nome = citada if chave_atual == citada else f"{citada} (hoje {chave_atual})"
+        motivo = motivo_do_projeto(projeto_de(chave_atual))
+        if estado in ESTADOS_ENCERRADOS:
+            agrupar(fora, FORA_ENCERRADO, nome, estado)
+        elif motivo:
+            agrupar(fora, motivo, nome)
+        else:
+            achados[citada] = por_id.get(chave_atual) or {**atual, "pelo_codigo": True}
+    return achados, fora
 
 
 def aptos_do_engage(hoje=None):
     estados = ", ".join("{%s}" % e for e in ESTADOS_DA_BUSCA)
     agora = hoje or datetime.datetime.now(datetime.timezone.utc)
     desde_ms = int((agora - datetime.timedelta(days=DIAS_DE_APTO)).timestamp() * 1000)
-    aptos = []
-    for k in PROJETOS_ENGAGE:
-        for i in engage.buscar(k, f"estado: {estados}", campos=(CAMPO,)):
-            if i["updated"] is not None and i["updated"] < desde_ms:
-                continue
-            detalhe = engage.ticket(i["idReadable"], comentarios=True)
-            i.update(description=detalhe["description"], comments=detalhe["comments"])
-            aptos.append(i)
+    aptos = [i for k in projetos_da_versao() for i in engage.buscar(k, f"estado: {estados}", campos=(CAMPO,))
+             if i["updated"] is None or i["updated"] >= desde_ms]
+    detalhes = em_paralelo(lambda i: engage.ticket(i["idReadable"], comentarios=True), aptos)
+    for i, detalhe in zip(aptos, detalhes):
+        i.update(description=detalhe["description"], comments=detalhe["comments"])
     return aptos
+
+
+def pendentes_do_engage():
+    estados = ", ".join("{%s}" % e for e in ESTADOS_DE_VALIDACAO)
+    return {i["idReadable"]: i for k in projetos_da_versao()
+            for i in engage.buscar(k, f"estado: {estados}", campos=(CAMPO,), limite=LIMITE_DE_PENDENTES)}
 
 
 def ticket_de_versao(versao):
@@ -570,7 +644,7 @@ def versoes_preparadas(depois_de):
 
 def sobras_da_anterior(anterior):
     sobras = {}
-    for k in PROJETOS_ENGAGE:
+    for k in projetos_da_versao():
         existentes = set(engage.valores(k, CAMPO))
         for v in (anterior, "vue" + anterior[1:]):
             if v not in existentes:
@@ -588,6 +662,32 @@ def sobras_da_anterior(anterior):
 def separar_a_pedido(entram):
     pedidos = set(os.environ.get("SEM_TICKET", "").split())
     return [i for i in entram if i not in pedidos], [i for i in entram if i in pedidos]
+
+
+def motivos_de_entrada(anterior):
+    return (("commit", "código no ramo de teste, ainda sem tag"), ("PR", "só PR aberto para o ramo de teste"),
+            ("citado", "projeto sem clone, citado no ticket"), ("sobra", f"sobra da {anterior}"),
+            ("hotfix", f"código num hotfix da {anterior}, sem versão no campo"))
+
+
+def ordenar_nomes(nomes):
+    return sorted(nomes, key=lambda n: (projeto_de(n), int(n.split()[0].split("-")[1])))
+
+
+def linhas_do_mapa(titulo, mapa, ordem):
+    total = sum(len(nomes) for grupos in mapa.values() for nomes in grupos.values())
+    linhas = [f"  {titulo} ({total}):"]
+    for motivo in (m for m in ordem if m in mapa):
+        grupos = mapa[motivo]
+        em_ordem = sorted(grupos, key=lambda g: (chave(g), g), reverse=motivo == FORA_PUBLICADO)
+        partes = [(f"{g}: " if g else "") + " ".join(ordenar_nomes(grupos[g])) for g in em_ordem]
+        linhas.append(f"    {motivo} ({sum(map(len, grupos.values()))}): {' · '.join(partes)}")
+    return linhas
+
+
+def contagem_por_projeto(chaves):
+    projetos = [projeto_de(i) for i in chaves]
+    return " · ".join(f"{k} {projetos.count(k)}" for k in sorted(set(projetos)))
 
 
 def vai_para_o_bot(chave, issue):
@@ -667,7 +767,8 @@ def main():
     # 1. Tickets aptos e os projetos onde cada um tem commit ou PR.
     so_git = a.candidatos or a.ticket
     aptos = [] if so_git else aptos_do_engage()
-    por_id = {i["idReadable"]: i for i in aptos}
+    pendentes = {} if so_git else pendentes_do_engage()
+    por_id = {**pendentes, **{i["idReadable"]: i for i in aptos}}
     anterior = ultima_principal(crm, antes_de=a.versao)
     sobras = {}
     if not so_git and anterior:
@@ -683,8 +784,7 @@ def main():
     clones = clones_locais(os.path.dirname(crm))
     clones[crm_slug] = crm
     achados = {}  # slug -> {id: ["commit", "PR #1"]}
-    fora_do_engage = set()
-    chave_antiga, vistos, avisos_de_citados = {}, set(), []
+    chave_antiga, vistos, fica_fora = {}, set(), {}
     for s in sorted(set(clones) | set(citados)):
         if s in clones:
             repo = clones[s]
@@ -693,7 +793,7 @@ def main():
                 continue
             buscar(repo)
             base = ultima_principal(repo, antes_de=a.versao) if s == crm_slug else base_da_versao(repo, ramo, a.versao)[0]
-            commits = ids_em_commits(repo, ramo, base)
+            commits = set() if so_git else ids_em_commits(repo, ramo, base)
         else:
             ramo, commits = None, set()
         try:
@@ -703,11 +803,13 @@ def main():
                 raise
             print(f"AVISO: {s}: PRs não lidos (sem acesso?); fica pelo que o ticket cita", file=sys.stderr)
             prs = {}
-        fora_do_engage |= {i for i in commits | set(prs) if i.split("-")[0] not in PROJETOS_ENGAGE}
         if not so_git:
-            novos, avisos = tickets_citados((commits | set(prs)) - vistos, por_id)
+            novos, nao_entram = tickets_citados((commits | set(prs)) - vistos, por_id)
             vistos |= commits | set(prs)
-            avisos_de_citados += avisos
+            for motivo, grupos in nao_entram.items():
+                for grupo, nomes in grupos.items():
+                    for nome in nomes:
+                        agrupar(fica_fora, motivo, nome, grupo)
             for citada, atual in novos.items():
                 por_id[atual["idReadable"]] = atual
                 if atual["idReadable"] != citada:
@@ -762,16 +864,27 @@ def main():
         tag = mais_recente_da(clones[s], a.versao) if s in clones else None
         if tag or not montada:
             servicos.append((conf[s][1], tag or a.versao))
-    origem, so_fora = {}, {}
+    origem, so_fora, tipos = {}, {}, {}
     for s, ids in achados.items():
         situacao = "entra" if s == crm_slug else conf.get(s, ("a confirmar",))[0]
         for i, onde in ids.items():
             alvo = origem if situacao in ("entra", "a confirmar") else so_fora
             alvo.setdefault(i, []).append(f"{s} ({'; '.join(onde)})" + ("" if situacao == "entra" else f" [{situacao}]"))
+            if alvo is origem:
+                tipos.setdefault(i, set()).add(onde[0].split()[0])
     for i, (_, motivo) in sobras.items():
         origem.setdefault(i, []).append(motivo)
-    entram = sorted(origem, key=lambda i: (i.split("-")[0], int(i.split("-")[1])))
-    fora = sorted(set(por_id) - set(entram))
+        tipos.setdefault(i, set()).add("sobra")
+    publicados = {}
+    for s in [crm_slug] + sorted(k for k in clones if conf.get(k, ("",))[0] == "entra" and k != crm_slug):
+        for i, tag in publicado_em(clones[s], set(pendentes) - set(origem), a.versao).items():
+            if i not in publicados or chave(tag) > chave(publicados[i][0]):
+                publicados[i] = (tag, s)
+    for i, (tag, s) in publicados.items():
+        if anterior and tag.startswith(anterior + ".") and not campo(por_id[i], CAMPO):
+            origem[i] = [f"{s} (hotfix {tag}, sem versão)"]
+            tipos[i] = {"hotfix"}
+    entram = ordenar(origem)
     # Versão de outra linha (Vue, hotfix do Vue...) no campo: trocar apaga a dela; só com confirmação.
     outra_linha = [i for i in entram if campo(por_id[i], CAMPO) and campo(por_id[i], CAMPO) != a.versao
                    and not RE_BACKEND.match(campo(por_id[i], CAMPO)) and not RE_VUE.match(campo(por_id[i], CAMPO))
@@ -783,6 +896,27 @@ def main():
     outra_linha = [i for i in outra_linha if i not in mantidos]
     entram, a_pedido = separar_a_pedido(entram)
     outra_linha = [i for i in outra_linha if i not in a_pedido]
+
+    for i in a_pedido:
+        agrupar(fica_fora, FORA_A_PEDIDO, i)
+    for i in mantidos:
+        agrupar(fica_fora, FORA_OUTRA_LINHA, i, campo(por_id[i], CAMPO))
+    for i in so_fora:
+        if i not in origem:
+            agrupar(fica_fora, FORA_NAO_SOBE, i, ", ".join(s for s in achados if i in achados[s]))
+    ja_na_versao = [i for i in pendentes if i not in origem and campo(por_id[i], CAMPO) == a.versao]
+    sem_codigo = []
+    for i in set(pendentes) - set(origem) - set(so_fora) - set(ja_na_versao):
+        if i in publicados:
+            agrupar(fica_fora, FORA_PUBLICADO, i, publicados[i][0])
+        elif campo(por_id[i], CAMPO):
+            agrupar(fica_fora, FORA_SEM_CODIGO, i, campo(por_id[i], CAMPO))
+        else:
+            sem_codigo.append(i)
+    entradas = {}
+    for i in entram:
+        motivo = next(texto for tipo, texto in motivos_de_entrada(anterior) if tipo in tipos[i])
+        agrupar(entradas, motivo, i)
 
     if a.outros_material or a.outros:
         if a_confirmar or outra_linha:
@@ -796,7 +930,7 @@ def main():
             return
 
     # 2. Ticket de versão.
-    faltam_valor = projetos_sem_o_valor(a.versao, sorted({i.split("-")[0] for i in entram} - set(PROJETOS_ENGAGE)))
+    faltam_valor = projetos_sem_o_valor(a.versao, sorted({projeto_de(i) for i in entram}))
     tem_valor = valor_existe(a.versao)
     # Sem o valor no campo, a busca por ele é recusada pelo Engage: não há ticket de versão ainda.
     existente = ticket_de_versao(a.versao)
@@ -833,8 +967,13 @@ def main():
 
     print(f"Versão:  {a.versao}  (campo {CAMPO}: {'criar em ' + ', '.join(faltam_valor) if faltam_valor else 'já existe'})")
     print(f"Subida:  {nome_do_dia(subida)} {subida:%d/%m}" + ("" if com_app else " (só insider, sem App)"))
-    if anterior and not so_git:
-        print(f"Sobra da {anterior}: tudo que não está Aprovado nem encerrado")
+    print(f"Mapa da {a.versao}:")
+    print("\n".join(linhas_do_mapa("Entra", entradas, [texto for _, texto in motivos_de_entrada(anterior)])
+                    + linhas_do_mapa("Fica fora", fica_fora, MOTIVOS_DE_FORA)))
+    if ja_na_versao:
+        print(f"  Já com a {a.versao} no campo, sem código novo achado ({len(ja_na_versao)}): {' '.join(ordenar(ja_na_versao))}")
+    if sem_codigo:
+        print(f"  Em estado de validação, sem versão e sem código achado ({len(sem_codigo)}): {contagem_por_projeto(sem_codigo)}")
     print(f"Entram ({len(entram)}):")
     for i in entram:
         atual = campo(por_id[i], CAMPO)
@@ -843,15 +982,6 @@ def main():
     para_o_bot = [i for i in entram if vai_para_o_bot(i, por_id[i])]
     if para_o_bot:
         print(f"Vão para o {BOT} (Novo, sem responsável): {' '.join(para_o_bot)}")
-    if a_pedido:
-        print(f"Fora a pedido: {' '.join(a_pedido)}")
-    for i in sorted(so_fora):
-        if i in fora:
-            print(f"  fora: {i}  {' + '.join(so_fora[i])}  {por_id[i]['summary'][:80]}")
-    for i in mantidos:
-        print(f"  fora: {i}  {' + '.join(origem[i])}  [mantém {campo(por_id[i], CAMPO)}]  {por_id[i]['summary'][:80]}")
-    sem = [i for i in fora if i not in so_fora and i not in mantidos]
-    print(f"Ficam fora, sem commit nem PR em projeto com ambiente de teste ({len(sem)}): {' '.join(sem) or '-'}")
     print(f"Serviços na versão: {', '.join(rot for rot, _ in servicos) or 'nenhum'}")
     print("Candidatos a tag (todo serviço com ramo de teste):")
     for s, c in sorted(candidatos.items()):
@@ -869,12 +999,6 @@ def main():
     else:
         print(f"Ticket de versão: criar \"{titulo}\" no PID para {RESPONSAVEL}")
     print("  " + desc.replace("\n", "\n  "))
-    if fora_do_engage:
-        print(f"AVISO: {' '.join(sorted(fora_do_engage))} citados em commit ou PR não existem no Engage "
-              f"(sem projeto {', '.join(sorted({i.split('-')[0] for i in fora_do_engage}))}); ficam fora da versão",
-              file=sys.stderr)
-    for aviso in avisos_de_citados:
-        print(f"AVISO: {aviso}", file=sys.stderr)
     if a_confirmar:
         print(f"A CONFIRMAR: {', '.join(a_confirmar)} tem ticket que entra ou commit da versão e não está em {CONF}.")
         print("  Sobe na versão de bugfix de segunda? Pergunte a quem acionou e registre lá (entra|fora).")

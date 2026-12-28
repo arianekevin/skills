@@ -49,7 +49,7 @@ class Leitura(unittest.TestCase):
 
     def test_busca_pagina_ate_o_total(self):
         with EngageFalso() as falso, mock.patch.object(engage, "LIMITE_POR_PAGINA", 3):
-            aptos = engage.buscar("WEB", "estado: {Apto para teste}")
+            aptos = engage.buscar("WEB", "estado: {Apto para teste}, {Aprovado}")
             self.assertEqual(len(aptos), 4)
             self.assertEqual([c[2]["pagina"] for c in falso.chamadas if c[1].endswith("/issues")], [["1"], ["2"]])
 
@@ -136,6 +136,22 @@ class Escrita(unittest.TestCase):
         with EngageFalso() as falso:
             self.assertFalse(engage.criar_valor("WEB", "v26.4.016"))
             self.assertEqual(falso.escritas(), [])
+
+    def test_valor_que_outro_projeto_ja_criou_no_campo_compartilhado_segue(self):
+        with EngageFalso() as falso:
+            falso.compartilhar_valores("WEB", "PID")
+            self.assertNotIn("v26.4.017", engage.valores("PID"))
+            self.assertTrue(engage.criar_valor("WEB", "v26.4.017"))
+            self.assertFalse(engage.criar_valor("PID", "v26.4.017"))
+            self.assertIn("v26.4.017", engage.valores("PID"))
+
+    def test_409_sem_o_valor_no_projeto_sai_com_4(self):
+        with EngageFalso() as falso:
+            engage.valores("PID")
+            falso.forcadas = [(409, {"message": "Conflito"}, None)]
+            codigo, mensagem = saida_de(engage.criar_valor, "PID", "v26.4.017")
+        self.assertEqual(codigo, 4)
+        self.assertIn("Conflito", mensagem)
 
     def test_por_campo_usa_os_ids_do_projeto_real(self):
         with EngageFalso() as falso:

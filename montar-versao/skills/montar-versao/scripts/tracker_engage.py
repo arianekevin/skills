@@ -6,6 +6,7 @@ LIMITE_POR_PAGINA = 200
 TENTATIVAS_EM_429 = 3
 ESPERA_MAXIMA = 180
 CODIGOS_SEM_ADMIN = ("precisa_ser_admin",)
+LISTA_DE_PROJETOS = "*"
 
 _projetos = {}
 
@@ -105,6 +106,12 @@ def pedir(caminho, params=None, metodo="GET", corpo=None):
 
 def link(chave):
     return f"{URL_PADRAO}/admin/tracker/issues?issue={chave}"
+
+
+def projetos():
+    if LISTA_DE_PROJETOS not in _projetos:
+        _projetos[LISTA_DE_PROJETOS] = [p["key"] for p in pedir("projects").get("projects") or []]
+    return _projetos[LISTA_DE_PROJETOS]
 
 
 def projeto(chave_do_projeto):
@@ -212,6 +219,10 @@ def criar_valor(chave_do_projeto, valor, campo="Versão"):
     except ErroEngage as e:
         if e.status == 403 and str(e.codigo or e.mensagem).startswith(CODIGOS_SEM_ADMIN):
             raise PrecisaSerAdmin(chave_do_projeto, e.mensagem)
+        if e.status == 409:
+            esquecer_projeto(chave_do_projeto)
+            if valor in valores(chave_do_projeto, campo):
+                return False
         sair(f"Engage: POST fields/{definicao['id']}/options → HTTP {e.status}: {e.mensagem}", 4)
     esquecer_projeto(chave_do_projeto)
     return True

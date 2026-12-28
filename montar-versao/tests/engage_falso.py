@@ -1,4 +1,4 @@
-import copy, io, json, pathlib, sys, urllib.error, urllib.parse
+import copy, io, json, pathlib, re, sys, urllib.error, urllib.parse
 from unittest import mock
 
 PASTA = pathlib.Path(__file__).resolve().parent
@@ -67,6 +67,11 @@ class EngageFalso:
         self._ambiente.stop()
         return False
 
+    def compartilhar_valores(self, *projetos):
+        opcoes = self._campo(projetos[0], "Versão")["options"]
+        for chave_do_projeto in projetos[1:]:
+            self._campo(chave_do_projeto, "Versão")["options"] = opcoes
+
     def escritas(self):
         return [c for c in self.chamadas if c[0] != "GET"]
 
@@ -104,6 +109,8 @@ class EngageFalso:
             status, dados, cabecalhos = self.forcadas.pop(0)
             raise erro_http(pedido.full_url, status, dados, cabecalhos)
         segmentos = caminho.split("/")
+        if metodo == "GET" and segmentos == ["projects"]:
+            return Resposta({"projects": [{"key": k} for k in self.projetos]})
         if metodo == "GET" and segmentos[0] == "projects" and len(segmentos) == 2:
             return Resposta(self.projetos[segmentos[1]])
         if metodo == "GET" and segmentos[0] == "projects" and segmentos[2] == "issues":
@@ -131,7 +138,9 @@ class EngageFalso:
             raise erro_http(url, 400, {"error": True, "message": "Dados inválidos: limite",
                                        "data": {"code": "entrada_invalida", "field": "limite"}})
         if consulta.startswith("estado:"):
-            achados = self.buscas["aptos"] if chave_do_projeto == "WEB" else []
+            estados = re.findall(r"\{([^}]+)\}", consulta)
+            achados = [i for i in self.buscas["aptos"]
+                       if i["key"].split("-")[0] == chave_do_projeto and i["state"]["name"] in estados]
         elif consulta.startswith("Versão:"):
             versao, _, texto = consulta.split(":", 1)[1].strip().partition(" ")
             campo = self._campo(chave_do_projeto, "Versão")
@@ -152,6 +161,8 @@ class EngageFalso:
         for dados in self.projetos.values():
             for campo in dados["project"]["fields"]:
                 if campo["id"] == id_do_campo:
+                    if any(o["name"] == corpo["name"] for o in campo["options"]):
+                        raise erro_http(url, 409, {"error": True, "message": "Esse valor já existe nesse campo"})
                     opcao = {"id": f"opcao-{corpo['name']}-{id_do_campo[-4:]}", "name": corpo["name"], "color": None}
                     campo["options"].append(opcao)
                     return Resposta({"option": opcao})

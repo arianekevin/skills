@@ -262,13 +262,14 @@ principal)
     [ -n "$s" ] || continue
     case " $escolhidos " in *" $s "*) ;; *) sem="$sem $s" ;; esac
   done <<<"$candidatos"
-  [ -z "$sem" ] || export SEM_SERVICO="${SEM_SERVICO:-}$sem"
+  [ -z "$sem" ] || [ -z "${SERVICOS+x}" ] || export SEM_SERVICO="${SEM_SERVICO:-}$sem"
   if [ $plano = 1 ]; then
     if subida_e_quarta "$nova"; then
       echo "Depois: insider → $nova (fast-forward); master fica (subida de quarta, só insider)"
     elif [ -n "$anterior" ]; then
       echo "Depois: insider → $nova, master → $anterior (fast-forward)"
     fi
+    [ -n "${SEM_ENGAGE:-}" ] || { echo; REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --montagem --plano ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER} ${OUTROS:+--outros $OUTROS}; }
     echo "(plano: nada criado)"; exit 0
   fi
 

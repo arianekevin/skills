@@ -84,8 +84,8 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
 1. `montar.sh preparar --plano` e mostre o que ele imprime:
    - número da próxima principal;
    - bump do pom;
+   - mapa do que entra e do que fica fora, agrupado por motivo (ver Mapa);
    - tickets que entram, com o motivo de cada um: commit ou PR e em qual projeto;
-   - tickets que ficam fora;
    - serviços que entram;
    - descrição do ticket de versão.
 2. **Resolva o que vier `A CONFIRMAR` perguntando a quem acionou a skill** (escolha para
@@ -97,14 +97,14 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
      conta como outra linha: troca sozinho, mesmo Aprovado. Se for trocar, use `TROCAR="IN-1 IN-2" montar.sh preparar`. Se ficar na outra
      linha, use `MANTER="IN-1 IN-2" montar.sh preparar`: o ticket sai desta versão e o
      campo não muda. Os dois podem ir juntos, cada ticket em um.
-   - Ticket que não deve subir nesta versão (ex.: de projeto que fica fora): `SEM_TICKET="DEL-2594 ..." montar.sh preparar` tira da versão, sem gravar Versão nem pedir o valor no projeto dele; o plano mostra `Fora a pedido`.
+   - Ticket que não deve subir nesta versão (ex.: de projeto que fica fora): `SEM_TICKET="DEL-2594 ..." montar.sh preparar` tira da versão, sem gravar Versão nem pedir o valor no projeto dele; o mapa mostra `fora a pedido`.
 3. `montar.sh preparar` faz, nesta ordem:
    - commit `chore: bump versao para <versão>` no pom, sobre a ponta da alpha, e push
      (só fast-forward);
-   - cria o valor `<versão>` no campo Versão do WEB e do PID no Engage (cada projeto tem o
-     seu). Criar valor exige admin do projeto: sem admin, o script sai com 5 dizendo em
-     quais projetos falta e não grava nenhum ticket. Peça a um admin do projeto que crie o
-     valor e rode de novo;
+   - cria o valor `<versão>` no campo Versão do WEB, do PID e de cada projeto com ticket que
+     entra (projetos podem dividir as opções; valor que já existe segue). Criar valor exige
+     admin do projeto: sem admin, o script sai com 5 dizendo em quais projetos falta e não
+     grava nenhum ticket. Peça a um admin do projeto que crie o valor e rode de novo;
    - põe a versão nos tickets que entram (ticket que já está nela não é tocado);
    - cria no PID o ticket "Versão - DD/MM" (DD/MM = o dia da subida, ver Dias de subida; na quarta, sem a seção App), tipo tarefa,
      Responsável Hugo Freitas, Projeto "Release e CI/CD", prioridade crítica e o campo
@@ -159,9 +159,15 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    título. Se o agrupamento mudou, o ticket com título que não existe mais sai como
    `SOBROU`: leve isso a quem acionou.
 
-**Sobra da versão anterior.** Entra também, do WEB e em qualquer estado, todo ticket com a
-versão principal anterior no campo Versão (`vYY.T.NNN` ou `vueYY.T.NNN`) que **não** está
-Aprovado nem encerrado (Finalizado, Cancelado, Duplicado ou Done).
+**Sobra da versão anterior.** Entra sempre, de qualquer projeto com o campo Versão e em
+qualquer estado, todo ticket com a versão principal anterior no campo (`vYY.T.NNN` ou
+`vueYY.T.NNN`) que **não** está Aprovado nem encerrado (Finalizado, Cancelado, Duplicado ou
+Done). Entra também o ticket em estado de validação, sem versão no campo, cujo código saiu num
+hotfix da principal anterior (`vYY.T.NNN.H`).
+
+Estados de validação: Commit feito, Apto para teste, Em teste, Reprovado e Aguardando resposta.
+Ticket nesses estados com código publicado em tag mais antiga **não** muda de versão: só aparece
+no mapa.
 
 O Aprovado da anterior só muda de versão pelo código: se tem commit no ramo que a tag
 anterior não tem, ou PR aberto para o ramo, entra como qualquer outro ticket. A data da
@@ -178,26 +184,39 @@ tocado, nem o Novo que não é sobra e entrou pelo commit ou PR: ele já tem có
 os IDs ("Vão para o Claude Bot").
 Ticket PID nunca troca de versão: cada versão tem o seu, criado para ela, mesmo aberto.
 
-**Quais tickets entram.** O que está na alpha ou pronto para entrar nela: WEB
-(`PREPARAR_PROJETOS="WEB CX"` amplia) em qualquer estado não encerrado, inclusive Reprovado e
-Commit feito, com commit no ramo de teste do projeto que a última versão dele não tem, ou com PR
-aberto para esse ramo. Encerrado (Finalizado, Cancelado, Duplicado ou Done) não entra. O script acha os
-tickets pelas chaves citadas nos commits e nos PRs, e só busca por estado os "Apto para teste" e
-"Aprovado" dos últimos 90 dias. É só dessa busca que sai a lista "Ficam fora": ticket parado em
-outro estado, sem commit nem PR, não aparece. O ramo de teste
+**Quais tickets entram.** Tudo que está no ramo de teste, ainda sem tag, ou pronto para entrar
+nele, de todo projeto do Engage que tem o campo Versão, menos o PID (hoje WEB, CX e DEL; o script
+descobre a lista no Engage, e `PREPARAR_PROJETOS="WEB CX"` a substitui). Vale qualquer estado não
+encerrado, inclusive Reprovado e Commit feito, com commit no ramo de teste que a última versão do
+projeto não tem, ou com PR aberto para esse ramo. Encerrado (Finalizado, Cancelado, Duplicado ou
+Done) não entra. O script acha os tickets pelas chaves citadas nos commits e nos PRs, e busca por
+estado os que estão em validação. O ramo de teste
 é `alpha`; sem alpha, `development` ou `homolog` (ex.: for-whats); projeto que entra no `projetos.conf` e só tem `master` ou `main` usa esse (ex.: mailcenter). Os projetos vêm:
 - dos clones locais do workspace (irmãos do nectarcrm);
 - dos links do Bitbucket citados nos próprios tickets, já que o token não lista o workspace.
 
 Projeto sem clone só é lido pelos PRs e pela citação no texto do ticket, e a citação sozinha só
-vale para "Apto para teste". O Engage não tem projeto IN: IN
-citado em commit ou PR sai como AVISO e fica fora da versão.
+vale para "Apto para teste".
+
+**Mapa.** O preparo e a montagem, inclusive com `--plano`, imprimem `Mapa da <versão>`: os IDs
+do que entra e do que fica fora, uma linha por motivo. Mostre-o inteiro a quem acionou: é nele que
+se vê o que está ou não subindo. Ficam fora:
+- código já publicado em tag anterior e validação ainda pendente, agrupado pela tag;
+- outra versão no campo, sem código achado;
+- citado no código, mas encerrado;
+- projeto sem o campo Versão (FI, FIEG, LAT), com o ID;
+- ticket não encontrado no Engage (todo IN cai aqui: o Engage não tem o projeto);
+- PID; projeto fora do `PREPARAR_PROJETOS`; só em projeto `fora`; mantido em outra linha; `SEM_TICKET`.
+
+No fim saem os que já têm a versão no campo sem código novo (ex.: Outros ajustes) e, só em
+número por projeto, os que estão em estado de validação sem versão nem código achado. Commit
+antigo que cita a chave de antes da mudança de projeto não é ligado ao ticket nessa conta.
 
 **Ticket que mudou de projeto.** O commit pode citar a chave antiga (WEB-31099 virou
 DEL-2594). O Engage acha o ticket pela chave antiga, e o plano mostra a chave atual com
 "citado como WEB-31099". Ele entra como os outros (qualquer estado não encerrado),
 e o valor da versão é criado também no projeto novo. Projeto novo sem o campo Versão, ou
-o PID: AVISO e fica fora.
+o PID: fica fora e sai no mapa.
 
 O nectarcrm sempre entra. Os outros projetos seguem o `projetos.conf`:
 - `ramo=<branch>` na linha do projeto: a versão do serviço sai desse ramo, não do de teste.
@@ -243,7 +262,7 @@ Isso não é AVISO e não desmarca o serviço.
 ## Versão principal
 
 1. `montar.sh principal --plano` e mostre: número, ponta da alpha, quantos commits
-   desde a anterior.
+   desde a anterior e o mapa do que entra e do que fica fora.
 2. `montar.sh principal` cria, num worktree temporário, o commit
    `chore: bump versao para <versão>` no pom sobre a ponta da alpha e a tag nele.
    Dá push na tag e no bump na alpha, juntos (ver Publicar). Se o preparo já fez o bump

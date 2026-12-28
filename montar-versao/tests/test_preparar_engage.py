@@ -89,7 +89,29 @@ class LeituraDoPreparo(unittest.TestCase):
         self.assertTrue(existente[0]["description"].startswith("--- Insider ---"))
 
 
+    def test_projetos_da_versao_sao_os_que_tem_o_campo_menos_o_pid(self):
+        with EngageFalso(), mock.patch.dict(os.environ, {"PREPARAR_PROJETOS": ""}):
+            self.assertEqual(preparar.projetos_da_versao(), ["WEB", "DEL"])
+            os.environ["PREPARAR_PROJETOS"] = "WEB, CX"
+            self.assertEqual(preparar.projetos_da_versao(), ["WEB", "CX"])
+
+    def test_chaves_citadas_deixam_ruido_e_mantem_projeto_que_o_engage_nao_tem(self):
+        with EngageFalso():
+            self.assertEqual(preparar.chaves_citadas("fix/web-31 DEL-2 em UTF-8, SHA-256, PRD-12 e IN-7; passo-3"),
+                             {"WEB-31", "DEL-2", "PRD-12", "IN-7"})
+
+
 class GravacaoDoPreparo(unittest.TestCase):
+    def test_valor_compartilhado_entre_os_projetos_nao_derruba_a_gravacao(self):
+        por_id = {"WEB-31149": ticket_web("WEB-31149")}
+        with EngageFalso() as falso:
+            falso.compartilhar_valores("WEB", "PID", "DEL")
+            faltam = preparar.projetos_sem_o_valor("v26.4.017", ["DEL"])
+            pid = preparar.gravar_no_engage("v26.4.017", faltam, ["WEB-31149"], por_id, [], "Versão - 21/12", "d")
+            self.assertEqual(faltam, ["WEB", "PID", "DEL"])
+            self.assertEqual(pid, "PID-9001")
+            self.assertIn("issues/WEB-31149", [c[1] for c in falso.escritas()])
+
     def test_valor_faltando_sem_admin_sai_com_5_e_nao_grava_ticket(self):
         por_id = {"WEB-31102": ticket_web("WEB-31102", "v26.4.016")}
         with EngageFalso(sem_admin=True) as falso:
@@ -274,14 +296,21 @@ class TicketsCitadosNoCodigo(unittest.TestCase):
     def test_chave_antiga_citada_no_commit_acha_o_ticket_no_projeto_novo(self):
         por_id = {"WEB-31102": ticket_web("WEB-31102")}
         with EngageFalso() as falso:
-            achados, avisos = preparar.tickets_citados({"WEB-31099", "WEB-31102", "WEB-404404", "IN-2389"}, por_id)
+            achados, fora = preparar.tickets_citados({"WEB-31099", "WEB-31102", "WEB-404404", "IN-2389"}, por_id)
             self.assertEqual(falso.escritas(), [])
             self.assertNotIn("issues/WEB-31102", falso.caminhos())
             self.assertNotIn("issues/IN-2389", falso.caminhos())
         self.assertEqual(list(achados), ["WEB-31099"])
         self.assertEqual(achados["WEB-31099"]["idReadable"], "DEL-2594")
         self.assertEqual(preparar.campo(achados["WEB-31099"], "State"), "Apto para teste")
-        self.assertEqual(avisos, [])
+        self.assertEqual(fora, {preparar.FORA_NAO_ACHADO: {"": {"WEB-404404", "IN-2389"}}})
+
+    def test_chave_antiga_de_ticket_que_a_busca_ja_trouxe_tambem_conta(self):
+        do_del = ticket_web("DEL-2594")
+        with EngageFalso():
+            achados, fora = preparar.tickets_citados({"WEB-31099"}, {"DEL-2594": do_del})
+        self.assertIs(achados["WEB-31099"], do_del)
+        self.assertEqual(fora, {})
 
     def test_qualquer_estado_nao_encerrado_entra_e_encerrado_nao(self):
         abertos = ("Novo", "Em desenvolvimento", "Commit feito", "Em teste", "Aprovado", "Reprovado", "Pausado")
@@ -290,36 +319,42 @@ class TicketsCitadosNoCodigo(unittest.TestCase):
         with EngageFalso() as falso:
             for n, estado in enumerate(abertos + encerrados):
                 no_engage(falso, f"WEB-{100 + n}", estado)
-            achados, avisos = preparar.tickets_citados(citados, {})
+            achados, fora = preparar.tickets_citados(citados, {})
         self.assertEqual([preparar.campo(t, "State") for t in achados.values()], list(abertos))
-        self.assertEqual(avisos, [])
+        self.assertEqual(fora, {preparar.FORA_ENCERRADO: {e: {f"WEB-{107 + n}"} for n, e in enumerate(encerrados)}})
 
-    def test_ticket_movido_e_encerrado_fica_fora_sem_aviso(self):
+    def test_ticket_movido_e_encerrado_fica_fora_com_as_duas_chaves(self):
         with EngageFalso() as falso:
             falso.detalhes["WEB-31099"] = copy.deepcopy(falso.detalhes["DEL-2594"])
             falso.detalhes["WEB-31099"]["state"] = {"name": "Finalizado"}
-            self.assertEqual(preparar.tickets_citados({"WEB-31099"}, {}), ({}, []))
+            self.assertEqual(preparar.tickets_citados({"WEB-31099"}, {}),
+                             ({}, {preparar.FORA_ENCERRADO: {"Finalizado": {"WEB-31099 (hoje DEL-2594)"}}}))
 
-    def test_ticket_movido_para_projeto_sem_o_campo_versao_vira_aviso(self):
+    def test_ticket_movido_para_projeto_sem_o_campo_versao_fica_fora(self):
         with EngageFalso() as falso:
             no_engage(falso, "FI-12", "Commit feito", citado="WEB-777")
-            achados, avisos = preparar.tickets_citados({"WEB-777"}, {})
+            achados, fora = preparar.tickets_citados({"WEB-777"}, {})
         self.assertEqual(achados, {})
-        self.assertEqual(avisos, ["WEB-777 virou FI-12, num projeto sem o campo Versão; fica fora da versão"])
+        self.assertEqual(fora, {preparar.FORA_SEM_CAMPO: {"": {"WEB-777 (hoje FI-12)"}}})
 
-    def test_ticket_citado_de_projeto_sem_o_campo_versao_vira_aviso(self):
-        with EngageFalso() as falso, mock.patch.object(preparar, "PROJETOS_ENGAGE", ("WEB", "FI")):
-            no_engage(falso, "FI-12", "Commit feito")
-            achados, avisos = preparar.tickets_citados({"FI-12"}, {})
+    def test_ticket_citado_de_projeto_sem_o_campo_versao_fica_fora_sem_consulta(self):
+        with EngageFalso() as falso:
+            achados, fora = preparar.tickets_citados({"FI-12"}, {})
+            self.assertNotIn("issues/FI-12", falso.caminhos())
         self.assertEqual(achados, {})
-        self.assertEqual(avisos, ["FI-12, num projeto sem o campo Versão; fica fora da versão"])
+        self.assertEqual(fora, {preparar.FORA_SEM_CAMPO: {"": {"FI-12"}}})
+
+    def test_projeto_fora_do_preparar_projetos_fica_no_mapa(self):
+        with EngageFalso(), mock.patch.dict(os.environ, {"PREPARAR_PROJETOS": "WEB"}):
+            achados, fora = preparar.tickets_citados({"DEL-2594"}, {})
+        self.assertEqual((achados, fora), ({}, {preparar.FORA_DO_PEDIDO: {"": {"DEL-2594"}}}))
 
     def test_ticket_que_virou_pid_nao_troca_de_versao(self):
         with EngageFalso() as falso:
             no_engage(falso, "PID-50", "Commit feito", citado="WEB-778")
-            achados, avisos = preparar.tickets_citados({"WEB-778"}, {})
+            achados, fora = preparar.tickets_citados({"WEB-778"}, {})
         self.assertEqual(achados, {})
-        self.assertEqual(avisos, ["WEB-778 virou PID-50: ticket PID não troca de versão; fica fora da versão"])
+        self.assertEqual(fora, {preparar.FORA_PID: {"": {"WEB-778 (hoje PID-50)"}}})
 
     def test_novo_que_entrou_pelo_codigo_nao_vai_para_o_bot(self):
         with EngageFalso() as falso:
@@ -341,7 +376,7 @@ class TicketForaAPedido(unittest.TestCase):
         por_id = {"WEB-31149": ticket_web("WEB-31149"), **{m["idReadable"]: m for m in movidos.values()}}
         with mock.patch.dict(os.environ, {"SEM_TICKET": sem_ticket}):
             entram, a_pedido = preparar.separar_a_pedido(["DEL-2594", "WEB-31149"])
-        extras = sorted({i.split("-")[0] for i in entram} - set(preparar.PROJETOS_ENGAGE))
+        extras = sorted({i.split("-")[0] for i in entram})
         faltam = preparar.projetos_sem_o_valor("v26.4.017", extras)
         return entram, a_pedido, faltam, por_id
 
@@ -393,15 +428,16 @@ class QuemEntraNoPlano(unittest.TestCase):
         self.prs.setdefault(f"gitcolmeia/{repo}/pullrequests", []).append(
             {"id": numero, "title": titulo, "source": {"branch": {"name": "fix/branch"}}})
 
-    def plano(self, *extras):
+    def plano(self, *extras, versao="v26.4.017", sem_ticket=""):
         conf = os.path.join(self.pasta, "projetos.conf")
         with open(conf, "w") as f:
-            f.write("sparknectarbi entra BI3\n")
+            f.write("sparknectarbi entra BI3\nnectar-ai fora\n")
         saida, erro = io.StringIO(), io.StringIO()
-        with self.falso, mock.patch.dict(os.environ, {"REPO": self.crm, "SEM_TICKET": "", "SEM_SERVICO": ""}), \
+        with self.falso, mock.patch.dict(os.environ, {"REPO": self.crm, "SEM_TICKET": sem_ticket, "SEM_SERVICO": "",
+                                                              "PREPARAR_PROJETOS": ""}), \
                 mock.patch.object(preparar, "CONF", conf), mock.patch.object(preparar, "buscar"), \
                 mock.patch.object(preparar, "bb", lambda caminho, params: self.prs.get(caminho, [])), \
-                mock.patch("sys.argv", ["preparar.py", "--versao", "v26.4.017", "--plano", *extras]), \
+                mock.patch("sys.argv", ["preparar.py", "--versao", versao, "--plano", *extras]), \
                 contextlib.redirect_stdout(saida), contextlib.redirect_stderr(erro):
             preparar.main()
         self.assertEqual(self.falso.escritas(), [])
@@ -422,15 +458,81 @@ class QuemEntraNoPlano(unittest.TestCase):
         self.assertIn("  WEB-602  nectarcrm (PR #2)  Ticket WEB-602", saida)
         self.assertIn("  WEB-604  nectarcrm (commit)  Ticket WEB-604", saida)
         self.assertIn("  WEB-605  nectarcrm (PR #4)  Ticket WEB-605", saida)
-        self.assertNotIn("WEB-603", saida)
-        self.assertNotIn("WEB-404404", saida)
+        self.assertIn("    código no ramo de teste, ainda sem tag (1): WEB-604\n", saida)
+        self.assertIn("    só PR aberto para o ramo de teste (3): WEB-601 WEB-602 WEB-605\n", saida)
+        self.assertIn("    citado no código, mas encerrado (1): Finalizado: WEB-603\n", saida)
+        self.assertIn("    ticket não encontrado no Engage (1): WEB-404404\n", saida)
 
-    def test_so_a_busca_alimenta_a_lista_dos_que_ficam_fora(self):
-        no_engage(self.falso, "WEB-610", "Commit feito")
-        na_busca(self.falso, "WEB-611", "Apto para teste")
+    def test_todo_projeto_com_o_campo_entra_e_os_sem_o_campo_vao_para_o_mapa(self):
+        self.falso.buscas["WEB"] = []
+        no_engage(self.falso, "DEL-640", "Reprovado")
+        na_busca(self.falso, "DEL-641", "Commit feito")
+        for chave in ("DEL-640", "DEL-641", "FI-12", "IN-9"):
+            self.commit(self.crm, f"{chave} fix: algo")
         saida, _ = self.plano()
-        self.assertIn("projeto com ambiente de teste (1): WEB-611\n", saida)
-        self.assertNotIn("WEB-610", saida)
+        self.assertIn("  Entra (2):\n    código no ramo de teste, ainda sem tag (2): DEL-640 DEL-641\n", saida)
+        self.assertIn("    projeto sem o campo Versão (1): FI-12\n", saida)
+        self.assertIn("    ticket não encontrado no Engage (1): IN-9\n", saida)
+        self.assertIn("campo Versão: criar em WEB, PID, DEL)", saida)
+
+    def test_pendente_publicado_em_tag_antiga_so_aparece_no_mapa(self):
+        self.commit(self.crm, "DEL-650 WEB-651 fix: publicado")
+        self.git(self.crm, "tag", "v26.4.016.1")
+        self.commit(self.crm, "chore: bump versao para v26.4.017")
+        self.git(self.crm, "tag", "v26.4.017")
+        self.commit(self.crm, "WEB-653 fix: na principal anterior")
+        self.git(self.crm, "tag", "v26.4.018")
+        na_busca(self.falso, "DEL-650", "Em teste")
+        na_busca(self.falso, "WEB-651", "Aguardando resposta", versao="v26.4.016")
+        na_busca(self.falso, "WEB-652", "Commit feito")
+        na_busca(self.falso, "WEB-653", "Reprovado")
+        na_busca(self.falso, "WEB-654", "Aprovado")
+        saida, _ = self.plano(versao="v26.4.019")
+        self.assertIn("  Entra (0):\n  Fica fora (3):\n    código já publicado, validação pendente (3): "
+                      "v26.4.018: WEB-653 · v26.4.016.1: DEL-650 WEB-651\n", saida)
+        self.assertIn("sem versão e sem código achado (1): WEB 1\n", saida)
+        self.assertIn("Entram (0):\n", saida)
+        self.assertNotIn("WEB-654", saida)
+
+    def test_pendente_sem_versao_do_hotfix_da_anterior_entra(self):
+        self.falso.buscas["WEB"] = []
+        self.git(self.crm, "checkout", "-q", "-b", "hotfix/v26.4.016.1", "v26.4.016")
+        self.git(self.crm, "commit", "-q", "--allow-empty", "-m", "DEL-660 WEB-661 WEB-662 fix: urgente")
+        self.git(self.crm, "tag", "v26.4.016.1")
+        na_busca(self.falso, "DEL-660", "Em teste")
+        na_busca(self.falso, "WEB-661", "Em teste", versao="v26.4.015")
+        na_busca(self.falso, "WEB-662", "Aprovado")
+        saida, _ = self.plano()
+        self.assertIn("  Entra (1):\n    código num hotfix da v26.4.016, sem versão no campo (1): DEL-660\n", saida)
+        self.assertIn("  DEL-660  nectarcrm (hotfix v26.4.016.1, sem versão)", saida)
+        self.assertIn("validação pendente (1): v26.4.016.1: WEB-661\n", saida)
+
+    def test_sobra_da_anterior_vem_de_qualquer_projeto_com_o_campo(self):
+        self.falso.buscas["DEL"] = [{"key": "DEL-670", "title": "Sobra", "state": {"name": "Novo"},
+                                     "fieldValues": [{"name": "Versão", "value": "v26.4.016"}]}]
+        self.falso.buscas["WEB"] = []
+        saida, _ = self.plano()
+        self.assertIn("    sobra da v26.4.016 (1): DEL-670\n", saida)
+        self.assertIn("  DEL-670  sobra da v26.4.016 (Novo)  [troca v26.4.016]", saida)
+
+    def test_ja_na_versao_sem_codigo_aparece_a_parte(self):
+        na_busca(self.falso, "WEB-611", "Apto para teste", versao="v26.4.017")
+        na_busca(self.falso, "WEB-612", "Apto para teste", versao="v26.4.012")
+        saida, _ = self.plano()
+        self.assertIn("  Já com a v26.4.017 no campo, sem código novo achado (1): WEB-611\n", saida)
+        self.assertIn("    com outra versão no campo, sem código achado (1): v26.4.012: WEB-612\n", saida)
+
+    def test_projeto_que_nao_sobe_e_ticket_a_pedido_ficam_fora_com_o_motivo(self):
+        self.falso.buscas["WEB"] = []
+        ai = self.clone("nectar-ai")
+        self.commit(ai, "DEL-680 feat: só na IA")
+        self.commit(self.crm, "WEB-681 fix: algo")
+        no_engage(self.falso, "DEL-680", "Commit feito")
+        no_engage(self.falso, "WEB-681", "Commit feito")
+        saida, _ = self.plano(sem_ticket="WEB-681")
+        self.assertIn("    só em projeto que não sobe na versão (1): nectar-ai: DEL-680\n", saida)
+        self.assertIn("    fora a pedido (SEM_TICKET) (1): WEB-681\n", saida)
+        self.assertIn("Entram (0):\n", saida)
 
     def test_chave_antiga_reprovada_entra_pela_atual(self):
         self.falso.detalhes["DEL-2594"]["state"] = {"name": "Reprovado"}
@@ -444,7 +546,8 @@ class QuemEntraNoPlano(unittest.TestCase):
         na_busca(self.falso, "WEB-621", "Aprovado", descricao=link)
         saida, _ = self.plano()
         self.assertIn("  WEB-620  sparknectarbi (citado no ticket)", saida)
-        self.assertIn("projeto com ambiente de teste (1): WEB-621\n", saida)
+        self.assertIn("    projeto sem clone, citado no ticket (1): WEB-620\n", saida)
+        self.assertNotIn("WEB-621", saida)
 
     def test_outra_linha_mantem_so_o_aprovado_e_confirma_os_demais(self):
         for n, estado in enumerate(("Aprovado", "Commit feito", "Reprovado", "Apto para teste")):
@@ -452,7 +555,7 @@ class QuemEntraNoPlano(unittest.TestCase):
             por_no_falso(self.falso, f"WEB-63{n}", estado, versao="app-1.2")
             self.commit(self.crm, f"WEB-63{n} fix: algo")
         saida, _ = self.plano()
-        self.assertIn("  fora: WEB-630  nectarcrm (commit)  [mantém app-1.2]", saida)
+        self.assertIn("    fica na versão de outra linha (1): app-1.2: WEB-630\n", saida)
         self.assertIn("A CONFIRMAR: WEB-631 WEB-632 WEB-633 já têm versão de outra linha", saida)
         saida, _ = self.plano("--manter", "WEB-631", "WEB-632", "WEB-633")
         self.assertNotIn("A CONFIRMAR: WEB", saida)

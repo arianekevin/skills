@@ -321,8 +321,10 @@ Versão e hotfix sem levar a alpha inteira. Tudo entra na alpha primeiro; daí:
 - **Preparar a próxima versão de bugfix** (`montar.sh preparar`): bump do pom na alpha. No
   YouTrack, a skill:
   - cria a versão no campo Versão;
-  - põe nela os tickets WEB não encerrados (inclusive Reprovado) que têm commit ou PR aberto no
-    ramo de teste (alpha ou homolog) de um projeto que sobe na segunda;
+  - põe nela os tickets não encerrados (inclusive Reprovado), de todo projeto com o campo Versão
+    menos o PID, que têm commit ou PR aberto no ramo de teste (alpha ou homolog) de um projeto que
+    sobe na segunda, e a sobra da versão anterior;
+  - imprime um mapa do que entra e do que fica fora, agrupado por motivo;
   - abre o ticket de versão para a infra, datado na próxima segunda.
 
   - abre os tickets "Outros ajustes - <seções>" no WEB. Eles cobrem o que sobe sem ticket na
