@@ -73,7 +73,8 @@ A versão vai para o insider toda segunda e toda quarta. O dia sai da data em qu
   de vários repos no mesmo dia leva a mesma tag em todos (ver Serviço que sobe junto).
 - O script calcula; nunca escolha número à mão.
 - Serviço que sobe junto (sparknectarbi etc.): a tag é **sempre a do CRM**, mesmo que a
-  sequência do serviço pule números. Nunca calcule número próprio para o serviço.
+  sequência do serviço pule números. Nunca calcule número próprio para o serviço. A exceção é o
+  serviço com `tag=` no `projetos.conf` (nectar-ai): o script dá o próximo número dele.
 
 ## Preparar a próxima versão de bugfix
 
@@ -222,6 +223,8 @@ O nectarcrm sempre entra. Os outros projetos seguem o `projetos.conf`:
 - `ramo=<branch>` na linha do projeto: a versão do serviço sai desse ramo, não do de teste.
   O nectar-auth usa `ramo=master` (a alpha dele leva a rota do NDesk, que não vai para
   produção); na montagem, `ALPHA=origin/master montar.sh servico`.
+- `producao=<branch> tag=<prefixo>`, sempre juntos: serviço com numeração própria. Não recebe a tag
+  do CRM (ver nectar-ai).
 - `entra`: o ticket entra na versão, e o projeto ganha a linha `Imagem do serviço <rótulo>:
   <versão>` no ticket de versão. Na montagem, o projeto recebe a tag do CRM
   (`montar.sh servico`).
@@ -249,7 +252,7 @@ versão nova. A App sai com a imagem do crm que está no insider hoje: a princip
 com o hotfix mais recente já criado. A linha App do crm é sempre do script: toda rodada
 (preparo, montagem ou só o Engage) a refaz com o hotfix mais novo, mesmo já preenchida.
 A linha Insider do crm e a de cada serviço levam o hotfix mais novo da versão, depois que ela
-foi montada. Serviço que não recebeu a tag da versão sai da Insider.
+foi montada; a do nectar-ai, a tag `ai-v` criada para ela. Serviço que não recebeu a tag da versão sai da Insider.
 O Vue sai como `Imagem do serviço Vue`, igual aos outros. A linha antiga `Vue: ...` some
 da seção em que o script escreve a imagem do Vue. As outras linhas preenchidas à mão nunca
 são sobrescritas.
@@ -285,7 +288,7 @@ Isso não é AVISO e não desmarca o serviço.
    coisa** até receber `SERVICOS="slug1 slug2"` (ou `SERVICOS=nenhum`). Leve a lista a quem
    acionou, como escolha múltipla (marcados por padrão os que têm commit e não têm AVISO),
    explicando cada AVISO em uma linha: tag desta versão que já existe. Rode de novo com os escolhidos: o script monta a principal e, em seguida, cria a tag
-   do CRM em cada serviço escolhido, dá push (a tag dispara a build) e promove o insider dele.
+   do CRM em cada serviço escolhido (o nectar-ai recebe a dele, ver nectar-ai), dá push (a tag dispara a build) e promove o insider dele.
    Os que ficarem fora entram em `SEM_SERVICO` sozinhos, e a Insider do ticket de versão não os
    lista. `montar.sh principal --plano` mostra a lista sem exigir resposta. Nunca dê a
    montagem por fechada só com o ticket atualizado: serviço com commit sem tag não tem imagem.
@@ -308,6 +311,35 @@ Quando o pedido inclui um serviço (ex.: "gera a versão no crm e no sparknectar
    mesmo que um deles pule números. Rode `--plano` em cada repo, pegue o maior "Nova" e monte
    cada um com `--numero <essa tag>`. Ex.: CRM em `v26.4.013.3` e Vue em `v26.4.013.1` saem os
    dois `v26.4.013.4`. Hotfix de um repo só não olha os outros.
+
+## nectar-ai (tag própria, master atualizada com a alpha)
+
+A linha no `projetos.conf`: `nectar-ai entra nectar-ai producao=master tag=ai-v`. A `master` é
+produção, a `alpha` é teste, e a tag `ai-vAAAA.T.SSS.NNN` **publica em produção** pelo TeamCity. A
+tag do CRM não publica nada lá, então ele não a recebe.
+
+- **Preparo.** Os tickets vêm de tudo que está na `alpha` ou na `master` e não está na última tag
+  `ai-v`. Entram na versão e no mapa como os dos outros serviços. No ticket de versão, a linha
+  `Imagem do serviço nectar-ai` sai `a definir`: o número só existe depois da tag.
+- **Antes da tag, rode o `make eval`** no clone do nectar-ai (o CLAUDE.md dele exige) e leve o
+  resultado a quem acionou. Só ponha o nectar-ai em `SERVICOS` depois do ok dela. Gasta cota de IA.
+  Confira antes o `COPILOT_API_BASE` no `env-debug`: apontando para produção, o eval mede o que já
+  está no ar, não o que vai subir (`scripts/eval/HANDOFF.md`). Diga contra qual ambiente rodou.
+- **Montagem.** Aparece nos candidatos como os outros, e `montar.sh principal --plano` já mostra o
+  plano dele. Escolhido em `SERVICOS`, o script, num worktree temporário:
+  1. atualiza a `master` com a `alpha`: fast-forward se der; se a `master` andou, merge da `alpha`;
+  2. faz o commit de bump do arquivo `VERSION` e a tag anotada com o próximo número, que cita a
+     versão do CRM e os tickets;
+  3. dá push da `master` e da tag juntas: sobem as duas ou nenhuma. Se a `master` andou no meio, o
+     push é recusado; rode de novo.
+- **Conflito (saída 3):** nada é criado, e o script lista os arquivos. A decisão é da pessoa: o
+  conflito se resolve na `alpha`, pela esteira do repo, e depois se roda de novo.
+- Sem commit desde a última `ai-v`, não há tag nova.
+- Última `ai-v` fora da `master` → recusado: publicar tiraria do ar o que ela levou.
+- A `alpha` não recebe o bump nem o que só a `master` tinha. Hotfix do nectar-ai não sai por aqui.
+- À parte: `REPO=<clone do nectar-ai> montar.sh servico [--plano] <tag-do-crm>`.
+- O script acha a imagem da versão pela tag `ai-v` que cita a versão do CRM na mensagem. Tag feita
+  à mão (`make release`) precisa citá-la, ou a linha não aparece no ticket de versão.
 
 ## Talk (tag na development, depois PR para a main)
 

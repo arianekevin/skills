@@ -47,7 +47,7 @@ git rev-parse -q --verify "$ALPHA^{commit}" >/dev/null || erro "$ALPHA não exis
 
 RE_SOLTA='^v[0-9]{2}\.[1-4]\.[0-9]{1,3}(\.[0-9]+)?$'
 normalizar() { awk -F. -v OFS=. '{ if (NF >= 3 && $3 ~ /^[0-9]+$/) $3 = sprintf("%03d", $3); print }'; }
-MAPA_TAGS=$(git tag -l 'v*' | grep -E "$RE_SOLTA" | while read -r t; do printf '%s %s\n' "$(normalizar <<<"$t")" "$t"; done)
+MAPA_TAGS=$(git tag -l 'v*' | { grep -E "$RE_SOLTA" || true; } | while read -r t; do printf '%s %s\n' "$(normalizar <<<"$t")" "$t"; done)
 tag_real() { local r; r=$(awk -v n="$1" '$1 == n && $2 == n {print $2; exit}' <<<"$MAPA_TAGS"); [ -n "$r" ] || r=$(awk -v n="$1" '$1 == n {print $2; exit}' <<<"$MAPA_TAGS"); echo "${r:-$1}"; }
 versoes() { awk '{print $1}' <<<"$MAPA_TAGS" | sort -uV; }
 existe_tag() { git rev-parse -q --verify "refs/tags/$(tag_real "$1")" >/dev/null; }
@@ -81,6 +81,85 @@ while [ $# -gt 0 ]; do
 done
 
 AQUI=$(cd "$(dirname "$0")" && pwd)
+CONF=${PREPARAR_CONF:-$HOME/.claude/montar-versao/projetos.conf}
+
+opcao_do_conf() {
+  [ -f "$CONF" ] || return 0
+  awk -v s="$1" -v k="$2=" '{ sub(/#.*/, "") }
+    tolower($1) == s { for (i = 3; i <= NF; i++) if (index($i, k) == 1) print substr($i, length(k) + 1) }' "$CONF"
+}
+slug_do_repo() { basename "$(git remote get-url origin)" .git | tr '[:upper:]' '[:lower:]'; }
+
+ultima_tag_propria() {
+  git tag -l "$1*" | awk -v p="$1" '{ resto = substr($0, length(p) + 1) } resto ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V | tail -1
+}
+
+montar_tag_propria() {
+  local versao=$1 prefixo=$2 ramo=$3 atual alvo ultima faixa n nova tickets resumo juntar conflitos rc=0 wt sha ok=0
+  [ -n "$ramo" ] || erro "$CONF: tag= pede producao=<branch> na linha do serviço"
+  atual=$(git rev-parse -q --verify "refs/remotes/origin/$ramo^{commit}") || erro "origin/$ramo não existe"
+  alvo=$(git rev-parse "$ALPHA^{commit}")
+  ultima=$(ultima_tag_propria "$prefixo")
+  [ -n "$ultima" ] || erro "nenhuma tag $prefixo* para continuar a numeração"
+  git merge-base --is-ancestor "refs/tags/$ultima" "$atual" \
+    || erro "$ultima, a última publicada, não está na origin/$ramo; publicar dela tiraria código do ar"
+  faixa=("$atual" "$alvo" "^refs/tags/$ultima")
+  echo "Serviço:          $(slug_do_repo) (tag própria; produção em origin/$ramo)"
+  if [ "$(git rev-list --count --no-merges "${faixa[@]}")" = 0 ]; then
+    echo "Nada desde $ultima; sem tag nova"
+    return 0
+  fi
+  n=${ultima##*.}
+  nova=$(printf '%s.%0*d' "${ultima%.*}" "${#n}" $((10#$n + 1)))
+  tickets=$(git log --format=%B "${faixa[@]}" | { grep -oE '\b[A-Z]{2,5}-[0-9]+\b' || true; } \
+    | { grep -vE '^(UTF|SHA|ISO)-' || true; } | sort -uV | paste -sd, - | sed 's/,/, /g')
+  resumo="$versao${tickets:+: $tickets}"
+  echo "Tag:              $nova ($resumo)"
+  echo "Desde $ultima:    $(git rev-list --count --no-merges "${faixa[@]}") commits"
+  if git merge-base --is-ancestor "$alvo" "$atual"; then
+    juntar=nada
+    echo "origin/$ramo:     já tem a ${ALPHA#origin/}"
+  elif git merge-base --is-ancestor "$atual" "$alvo"; then
+    juntar=ff
+    echo "origin/$ramo:     fast-forward até a ${ALPHA#origin/} ($(git log -1 --format='%h %s' "$alvo"))"
+  else
+    juntar=merge
+    echo "origin/$ramo:     andou $(git rev-list --count "$alvo..$atual") commit(s) fora da ${ALPHA#origin/}; merge da ${ALPHA#origin/} nela"
+    conflitos=$(git merge-tree --write-tree --name-only --no-messages "$atual" "$alvo" 2>&1) || rc=$?
+    if [ $rc = 1 ]; then
+      echo "CONFLITO no merge da ${ALPHA#origin/} na $ramo. Arquivos:" >&2
+      sed '1d;/^$/d;s/^/  /' <<<"$conflitos" >&2
+      echo "Nada criado." >&2
+      exit 3
+    fi
+    [ $rc = 0 ] || erro "git merge-tree: $conflitos"
+  fi
+  [ $plano = 1 ] && { echo "(plano: nada criado)"; return 0; }
+
+  wt="$REPO/.claude/worktrees/servico-$nova"
+  [ -e "$wt" ] && erro "worktree já existe: $wt"
+  git worktree add -q --detach "$wt" "$atual"
+  case $juntar in
+    ff) git -C "$wt" merge -q --ff-only "$alvo" ;;
+    merge) git -C "$wt" merge -q --no-ff --no-verify -m "Merge branch '${ALPHA#origin/}' ($resumo)" "$alvo" ;;
+  esac \
+    && [ -f "$wt/VERSION" ] \
+    && printf '%s\n' "$nova" > "$wt/VERSION" \
+    && { git -C "$wt" diff --quiet -- VERSION \
+         || git -C "$wt" commit -q --no-verify -m "chore(version): bump pra $nova ($resumo)" -- VERSION; } \
+    && git -C "$wt" tag -a "$nova" -m "$nova: $resumo" && ok=1
+  sha=$(git -C "$wt" rev-parse HEAD)
+  [ $ok = 1 ] || { git -C "$wt" merge --abort 2>/dev/null || true; git -C "$wt" reset -q --hard; }
+  git worktree remove "$wt"
+  [ $ok = 1 ] || erro "não consegui montar a $nova (merge, arquivo VERSION ou tag); nada subiu"
+
+  if ! git push -q --atomic origin "$sha:refs/heads/$ramo" "refs/tags/$nova"; then
+    git tag -d "$nova" >/dev/null
+    erro "push recusado (a $ramo andou?); nada subiu. Rode de novo"
+  fi
+  git fetch -q origin
+  echo "Pronto: tag $nova e $ramo no origin, em $(git log -1 --format='%h %s' "$sha")"
+}
 
 ultima_principal_na_alpha() {
   local t
@@ -247,7 +326,8 @@ principal)
   if [ -n "$candidatos" ]; then
     echo "Serviços com commit desde a última versão (cada um recebe a tag $nova):"
     while IFS=$'\t' read -r s n ramo clone avisos; do
-      echo "  $s: $n commit(s) em $ramo$([ "$avisos" = "-" ] || echo "  AVISO: $avisos")"
+      propria=$(opcao_do_conf "$s" tag)
+      echo "  $s: $n commit(s) em $ramo${propria:+ e origin/$(opcao_do_conf "$s" producao)  (recebe a próxima $propria..., não a do CRM)}$([ "$avisos" = "-" ] || echo "  AVISO: $avisos")"
     done <<<"$candidatos"
     if [ $plano = 0 ] && [ -z "${SERVICOS+x}" ]; then
       echo "A CONFIRMAR: quais serviços entram? Pergunte a quem acionou (escolha múltipla) e rode de novo com" >&2
@@ -264,6 +344,13 @@ principal)
   done <<<"$candidatos"
   [ -z "$sem" ] || [ -z "${SERVICOS+x}" ] || export SEM_SERVICO="${SEM_SERVICO:-}$sem"
   if [ $plano = 1 ]; then
+    while IFS=$'\t' read -r s n ramo clone avisos; do
+      [ -n "$s" ] && [ -n "$(opcao_do_conf "$s" tag)" ] || continue
+      if [ -n "${SERVICOS+x}" ]; then case " $escolhidos " in *" $s "*) ;; *) continue ;; esac; fi
+      echo; echo "== serviço $s =="
+      REPO="$clone" ALPHA="$ramo" bash "$AQUI/montar.sh" servico --plano "$nova" </dev/null || echo "ERRO: serviço $s não monta assim (saída $?)" >&2
+      echo
+    done <<<"$candidatos"
     if subida_e_quarta "$nova"; then
       echo "Depois: insider → $nova (fast-forward); master fica (subida de quarta, só insider)"
     elif [ -n "$anterior" ]; then
@@ -308,6 +395,7 @@ principal)
 
 hotfix)
   [ ${#args[@]} -gt 0 ] || erro "informe os commits do hotfix"
+  [ -z "$(opcao_do_conf "$(slug_do_repo)" tag)" ] || erro "$(slug_do_repo) tem tag própria; hotfix dele não sai por aqui"
 
   if [ $linha_app = 1 ]; then
     [ -z "$base_pedida" ] || erro "--app e --base não vão juntos"
@@ -412,6 +500,11 @@ servico)
   nova=${args[0]}
   grep -qE "$RE_VERSAO" <<<"$nova" || erro "tag inválida: $nova"
   grep -qE "$RE_PRINCIPAL" <<<"$nova" || erro "$nova é hotfix; serviço só acompanha a versão principal"
+  prefixo=$(opcao_do_conf "$(slug_do_repo)" tag)
+  if [ -n "$prefixo" ]; then
+    montar_tag_propria "$nova" "$prefixo" "$(opcao_do_conf "$(slug_do_repo)" producao)"
+    exit 0
+  fi
   existe_tag "$nova" && erro "tag $nova já existe"
   if [ "$ALPHA" = origin/development ] && [ "$(dias_ate_a_subida)" != 0 ] && [ -z "${FORCAR:-}" ]; then
     erro "tag v26* no $(basename "$REPO") dispara produção: só no dia da subida (segunda ou quarta). FORCAR=1 para furar"

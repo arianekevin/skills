@@ -397,6 +397,9 @@ class TicketForaAPedido(unittest.TestCase):
         self.assertEqual((a_pedido, faltam, codigo), ([], ["DEL"], 5))
 
 
+TAG_PROPRIA_NO_CONF = "entra nectar-ai producao=master tag=ai-v"
+
+
 class QuemEntraNoPlano(unittest.TestCase):
     def setUp(self):
         self.falso = EngageFalso()
@@ -428,13 +431,14 @@ class QuemEntraNoPlano(unittest.TestCase):
         self.prs.setdefault(f"gitcolmeia/{repo}/pullrequests", []).append(
             {"id": numero, "title": titulo, "source": {"branch": {"name": "fix/branch"}}})
 
-    def plano(self, *extras, versao="v26.4.017", sem_ticket=""):
+    def plano(self, *extras, versao="v26.4.017", sem_ticket="", nectar_ai="fora"):
         conf = os.path.join(self.pasta, "projetos.conf")
         with open(conf, "w") as f:
-            f.write("sparknectarbi entra BI3\nnectar-ai fora\n")
+            f.write(f"sparknectarbi entra BI3\nnectar-ai {nectar_ai}\n")
         saida, erro = io.StringIO(), io.StringIO()
         with self.falso, mock.patch.dict(os.environ, {"REPO": self.crm, "SEM_TICKET": sem_ticket, "SEM_SERVICO": "",
                                                               "PREPARAR_PROJETOS": ""}), \
+                mock.patch.object(preparar, "TAG_PROPRIA", {}), mock.patch.object(preparar, "ENTRAM", set()), \
                 mock.patch.object(preparar, "CONF", conf), mock.patch.object(preparar, "buscar"), \
                 mock.patch.object(preparar, "bb", lambda caminho, params: self.prs.get(caminho, [])), \
                 mock.patch("sys.argv", ["preparar.py", "--versao", versao, "--plano", *extras]), \
@@ -539,6 +543,53 @@ class QuemEntraNoPlano(unittest.TestCase):
         self.commit(self.crm, "WEB-31099 fix: chave antiga")
         saida, _ = self.plano()
         self.assertIn("  DEL-2594  nectarcrm (commit; citado como WEB-31099)", saida)
+
+    def nectar_ai_com_alpha_e_master_divergentes(self):
+        self.falso.buscas["WEB"] = []
+        ai = self.clone("nectar-ai")
+        self.commit(ai, "DEL-690 feat: publicado")
+        self.git(ai, "tag", "-a", "ai-v2026.2.026.099", "-m", "ai-v2026.2.026.099: outra coisa")
+        self.commit(ai, "DEL-691 feat: publicado depois")
+        self.git(ai, "tag", "-a", "ai-v2026.2.026.100", "-m", "publicado")
+        self.git(ai, "checkout", "-q", "-b", "producao")
+        self.git(ai, "commit", "-q", "--allow-empty", "-m", "DEL-692 fix: só na master")
+        self.git(ai, "update-ref", "refs/remotes/origin/master", "HEAD")
+        self.git(ai, "checkout", "-q", "-b", "teste", "ai-v2026.2.026.100")
+        self.commit(ai, "DEL-693 fix: só na alpha")
+        for chave in ("DEL-690", "DEL-691", "DEL-692", "DEL-693"):
+            na_busca(self.falso, chave, "Commit feito")
+        return ai
+
+    def test_servico_com_tag_propria_traz_o_que_esta_na_alpha_e_na_producao(self):
+        self.nectar_ai_com_alpha_e_master_divergentes()
+        saida, _ = self.plano(nectar_ai=TAG_PROPRIA_NO_CONF)
+        self.assertIn("    código no ramo de teste, ainda sem tag (2): DEL-692 DEL-693\n", saida)
+        self.assertIn("ai-v2026.2.026.100: DEL-691 · ai-v2026.2.026.099: DEL-690\n", saida)
+        self.assertIn("nectar-ai [entra]: 2 commit(s) em origin/alpha e origin/master desde ai-v2026.2.026.100", saida)
+        self.assertIn("  Imagem do serviço nectar-ai: a definir\n", saida)
+
+    def test_tag_propria_criada_para_a_versao_vai_na_insider_e_mantem_os_tickets(self):
+        ai = self.nectar_ai_com_alpha_e_master_divergentes()
+        self.git(ai, "merge", "-q", "--no-edit", "producao")
+        self.git(ai, "commit", "-q", "--allow-empty", "-m", "chore(version): bump pra ai-v2026.2.026.101 (v26.4.017)")
+        self.git(ai, "tag", "-a", "ai-v2026.2.026.101", "-m", "ai-v2026.2.026.101: v26.4.017: DEL-692, DEL-693")
+        self.git(ai, "update-ref", "refs/remotes/origin/master", "HEAD")
+        self.git(self.crm, "tag", "v26.4.017")
+        saida, _ = self.plano("--montagem", nectar_ai=TAG_PROPRIA_NO_CONF)
+        self.assertIn("    código no ramo de teste, ainda sem tag (2): DEL-692 DEL-693\n", saida)
+        self.assertIn("  Imagem do serviço nectar-ai: ai-v2026.2.026.101\n", saida)
+        self.assertIn("AVISO: já tem ai-v2026.2.026.101 da v26.4.017", saida)
+
+    def test_montada_sem_tag_propria_da_versao_fica_sem_a_linha(self):
+        self.nectar_ai_com_alpha_e_master_divergentes()
+        self.git(self.crm, "tag", "v26.4.017")
+        saida, _ = self.plano("--montagem", nectar_ai=TAG_PROPRIA_NO_CONF)
+        self.assertNotIn("Imagem do serviço nectar-ai", saida)
+
+    def test_tag_sem_o_ramo_de_producao_no_conf_e_recusada(self):
+        with self.assertRaises(SystemExit) as contexto:
+            self.plano(nectar_ai="entra nectar-ai tag=ai-v")
+        self.assertEqual(contexto.exception.code, 2)
 
     def test_citacao_so_no_texto_vale_apenas_para_apto(self):
         link = "https://bitbucket.org/gitcolmeia/sparknectarbi/commits/abc"

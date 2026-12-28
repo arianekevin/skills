@@ -260,14 +260,53 @@ def clones_locais(pasta):
     return achados
 
 
-def ids_em_commits(repo, ramo, base):
+def tags_proprias(repo, slug):
+    prefixo = re.escape(TAG_PROPRIA[slug]["tag"])
+    tags = {}
+    for linha in git(repo, "tag", "-l", f"{TAG_PROPRIA[slug]['tag']}*", "--format=%(refname:short)%09%(contents:subject)").splitlines():
+        tag, _, assunto = linha.partition("\t")
+        if re.match(prefixo + r"\d+\.\d+\.\d+\.\d+$", tag):
+            tags[tag] = assunto
+    return dict(sorted(tags.items(), key=lambda t: [int(x) for x in t[0][len(TAG_PROPRIA[slug]["tag"]):].split(".")]))
+
+
+def tags_proprias_da_versao(repo, slug, versao):
+    citada = re.compile(re.escape(versao) + r"(?![\d.]*\d)")
+    return [tag for tag, assunto in tags_proprias(repo, slug).items() if citada.search(assunto)]
+
+
+def base_propria(repo, slug, versao):
+    tags = list(tags_proprias(repo, slug))
+    da_versao = tags_proprias_da_versao(repo, slug, versao)
+    if da_versao:
+        tags = tags[:tags.index(da_versao[0])]
+    return tags[-1] if tags else None
+
+
+def base_do_servico(repo, slug, ramo, versao):
+    if slug in TAG_PROPRIA:
+        return base_propria(repo, slug, versao), None
+    return base_da_versao(repo, ramo, versao)
+
+
+def ramos_de_producao(slug):
+    return [TAG_PROPRIA[slug]["producao"]] if slug in TAG_PROPRIA else []
+
+
+def imagem_do_servico(repo, slug, versao):
+    if slug in TAG_PROPRIA:
+        return next(reversed(tags_proprias_da_versao(repo, slug, versao)), None)
+    return mais_recente_da(repo, versao)
+
+
+def ids_em_commits(repo, ramo, base, producao=()):
     """IDs citados nos commits do ramo de teste que a última versão ainda não tem."""
     ramos = git(repo, "branch", "-r", "--format=%(refname:short)").split()
     if base:
         excluir = f"refs/tags/{tag_real(repo, base)}"
     else:
         excluir = next((r for r in ("origin/master", "origin/main") if r in ramos and r != ramo), None)
-    log = git(repo, "log", f"{excluir}..{ramo}" if excluir else ramo, "--since=90 days ago", "--format=%B")
+    log = git(repo, "log", f"{excluir}..{ramo}" if excluir else ramo, *producao, "--since=90 days ago", "--format=%B")
     return chaves_citadas(log)
 
 
@@ -297,14 +336,35 @@ def publicado_em(repo, chaves, antes_de):
     return achadas
 
 
-def commits_da_versao(repo, base, fim):
+def publicado_em_tag_propria(repo, slug, chaves):
+    log = git(repo, "log", f"--tags={TAG_PROPRIA[slug]['tag']}*", "--since=400 days ago", "--format=%x1e%H%x1f%B")
+    por_commit = {}
+    for bloco in log.split("\x1e")[1:]:
+        sha, corpo = bloco.split("\x1f")
+        citadas = set(chaves) & set(re.findall(r"\b[A-Z][A-Z0-9]+-\d+\b", corpo.upper()))
+        if citadas:
+            por_commit[sha] = citadas
+    if not por_commit:
+        return {}
+    nomes = git(repo, "name-rev", f"--refs=refs/tags/{TAG_PROPRIA[slug]['tag']}*", "--name-only", *por_commit).split("\n")
+    ordem = {tag: n for n, tag in enumerate(tags_proprias(repo, slug))}
+    achadas = {}
+    for citadas, nome in zip(por_commit.values(), nomes):
+        tag = re.split(r"[~^]", nome.removeprefix("tags/"))[0]
+        for i in citadas:
+            if tag in ordem and ordem[tag] >= ordem.get(achadas.get(i), -1):
+                achadas[i] = tag
+    return achadas
+
+
+def commits_da_versao(repo, base, fim, *producao):
     """Commits (sem merge e sem bump) de base..fim: [{sha, assunto, corpo, arquivos}]."""
-    saida = git(repo, "log", "--no-merges", f"refs/tags/{tag_real(repo, base)}..{fim}" if base else fim, "--since=90 days ago",
+    saida = git(repo, "log", "--no-merges", f"refs/tags/{tag_real(repo, base)}..{fim}" if base else fim, *producao, "--since=90 days ago",
                 "--format=%x1e%h%x1f%s%x1f%b%x1f", "--name-only")
     commits = []
     for bloco in saida.split("\x1e")[1:]:
         sha, assunto, corpo, arquivos = bloco.split("\x1f")
-        if assunto.startswith("chore: bump versao"):
+        if assunto.startswith(("chore: bump versao", "chore(version): bump pra ")):
             continue
         commits.append({"sha": sha, "assunto": assunto, "corpo": corpo.strip(),
                         "arquivos": [l for l in arquivos.split("\n") if l.strip()]})
@@ -320,8 +380,13 @@ def material_outros(crm, crm_slug, clones, servicos, versao, entram):
         fim = tag if s == crm_slug and subprocess.run(
             ["git", "-C", repo, "rev-parse", "-q", "--verify", tag], capture_output=True).returncode == 0 \
             else ramo_da_versao(repo, s)
-        base = ultima_principal(repo, antes_de=versao) if s == crm_slug else base_no_ramo(repo, ramo_da_versao(repo, s), versao)
-        for c in commits_da_versao(repo, base, fim):
+        if s == crm_slug:
+            base = ultima_principal(repo, antes_de=versao)
+        elif s in TAG_PROPRIA:
+            base = base_propria(repo, s, versao)
+        else:
+            base = base_no_ramo(repo, ramo_da_versao(repo, s), versao)
+        for c in commits_da_versao(repo, base, fim, *ramos_de_producao(s)):
             # Outros ajustes = o que entrou sem tracking: commit que cita qualquer ticket
             # (WEB, IN, LAT, DEL, PRD...) é testado pelo dele, esteja ou não nesta versão.
             if re.search(r"\b[A-Z][A-Z0-9]+-\d+\b", f"{c['assunto']} {c['corpo']}"):
@@ -412,17 +477,23 @@ def carregar_conf():
             for x in partes[2:]:
                 if x.startswith("ramo="):
                     RAMO_DA_VERSAO[partes[0].lower()] = "origin/" + x[5:]
+            proprias = {k: v for k, _, v in (x.partition("=") for x in partes[2:]) if k in ("producao", "tag")}
+            if proprias:
+                if not all(proprias.get(k) for k in ("producao", "tag")):
+                    erro(f"{CONF}: producao= e tag= andam juntos: {linha}")
+                TAG_PROPRIA[partes[0].lower()] = {"producao": "origin/" + proprias["producao"], "tag": proprias["tag"]}
             if partes[1] == "entra":
                 ENTRAM.add(partes[0].lower())
             if "app" in partes[2:]:
                 APP_TAMBEM.add(partes[0].lower())
-            resto = [x for x in partes[2:] if not x.startswith("ramo=") and x != "app"]
+            resto = [x for x in partes[2:] if not x.startswith(("ramo=", "producao=", "tag=")) and x != "app"]
             conf[partes[0].lower()] = (partes[1], " ".join(resto) or partes[0])
     return conf
 
 
 APP_TAMBEM = set()  # slugs cuja imagem também vai na seção App (token "app" no projetos.conf)
 ENTRAM = set()
+TAG_PROPRIA = {}
 RAMO_DA_VERSAO = {}  # slug -> ramo de onde a versão sai, quando não é o de teste
 
 
@@ -792,8 +863,8 @@ def main():
             if not ramo:
                 continue
             buscar(repo)
-            base = ultima_principal(repo, antes_de=a.versao) if s == crm_slug else base_da_versao(repo, ramo, a.versao)[0]
-            commits = set() if so_git else ids_em_commits(repo, ramo, base)
+            base = ultima_principal(repo, antes_de=a.versao) if s == crm_slug else base_do_servico(repo, s, ramo, a.versao)[0]
+            commits = set() if so_git else ids_em_commits(repo, ramo, base, ramos_de_producao(s))
         else:
             ramo, commits = None, set()
         try:
@@ -837,11 +908,13 @@ def main():
         ramo = ramo_da_versao(repo, s) if ramo_de_teste(repo, s) else None
         if not ramo:
             continue
-        base, fora_do_ramo = base_da_versao(repo, ramo, a.versao)
+        base, fora_do_ramo = base_do_servico(repo, s, ramo, a.versao)
         avisos = []
         if contem(repo, a.versao, None):
             avisos.append(f"já tem {a.versao}" + ("" if contem(repo, a.versao, ramo) else f", fora de {ramo}"))
-        n = len(commits_da_versao(repo, base, ramo))
+        if s in TAG_PROPRIA and imagem_do_servico(repo, s, a.versao):
+            avisos.append(f"já tem {imagem_do_servico(repo, s, a.versao)} da {a.versao}")
+        n = len(commits_da_versao(repo, base, ramo, *ramos_de_producao(s)))
         candidatos[s] = {"n": n, "base": base, "ramo": ramo, "avisos": avisos, "fora_do_ramo": fora_do_ramo}
         if n:
             achados.setdefault(s, {})
@@ -861,9 +934,9 @@ def main():
     for s in sorted(achados):
         if s == crm_slug or s in sem_servico or conf.get(s, ("",))[0] != "entra":
             continue
-        tag = mais_recente_da(clones[s], a.versao) if s in clones else None
+        tag = imagem_do_servico(clones[s], s, a.versao) if s in clones else None
         if tag or not montada:
-            servicos.append((conf[s][1], tag or a.versao))
+            servicos.append((conf[s][1], tag or (A_DEFINIR if s in TAG_PROPRIA else a.versao)))
     origem, so_fora, tipos = {}, {}, {}
     for s, ids in achados.items():
         situacao = "entra" if s == crm_slug else conf.get(s, ("a confirmar",))[0]
@@ -877,7 +950,9 @@ def main():
         tipos.setdefault(i, set()).add("sobra")
     publicados = {}
     for s in [crm_slug] + sorted(k for k in clones if conf.get(k, ("",))[0] == "entra" and k != crm_slug):
-        for i, tag in publicado_em(clones[s], set(pendentes) - set(origem), a.versao).items():
+        faltam = set(pendentes) - set(origem)
+        achadas = publicado_em_tag_propria(clones[s], s, faltam) if s in TAG_PROPRIA else publicado_em(clones[s], faltam, a.versao)
+        for i, tag in achadas.items():
             if i not in publicados or chave(tag) > chave(publicados[i][0]):
                 publicados[i] = (tag, s)
     for i, (tag, s) in publicados.items():
@@ -942,7 +1017,7 @@ def main():
     app = mais_recente_da(crm, anterior) if anterior else None
     app_servicos = []
     for s in sorted(APP_TAMBEM):
-        tag = mais_recente_da(clones[s], anterior) if anterior and s in clones else None
+        tag = imagem_do_servico(clones[s], s, anterior) if anterior and s in clones else None
         if tag:
             app_servicos.append((conf[s][1], tag))
     insider = mais_recente_da(crm, a.versao) if montada else None
@@ -991,7 +1066,9 @@ def main():
         avisos = f"  AVISO: {'; '.join(c['avisos'])}" if c["avisos"] else ""
         montar = f"  (montar com ALPHA={c['ramo']})" if s in RAMO_DA_VERSAO else ""
         fora = f" ({c['fora_do_ramo']})" if c["fora_do_ramo"] else ""
-        print(f"  {s} [{situacao}]: {c['n']} commit(s) em {c['ramo']} desde {c['base'] or '-'}{fora}{avisos}{montar}")
+        if s in TAG_PROPRIA:
+            montar = f"  (tag própria {TAG_PROPRIA[s]['tag']}...; atualiza {TAG_PROPRIA[s]['producao']})"
+        print(f"  {s} [{situacao}]: {c['n']} commit(s) em {' e '.join([c['ramo'], *ramos_de_producao(s)])} desde {c['base'] or '-'}{fora}{avisos}{montar}")
     parados = [s for s, c in sorted(candidatos.items()) if not c["n"]]
     print(f"  sem commit desde a última versão: {', '.join(parados) or '-'}")
     if existente:

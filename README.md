@@ -347,7 +347,9 @@ desfaz tudo e aponta os commits da alpha que mexem nos mesmos arquivos, candidat
 `--plano` mostra o que faria sem criar nada.
 
 - **Serviço que sobe junto** (`montar.sh servico <tag-do-crm>`): a tag é sempre a do CRM, mesmo
-  pulando números na sequência do serviço. Vai na ponta da alpha do serviço, sem bump.
+  pulando números na sequência do serviço. Vai na ponta da alpha do serviço, sem bump. Serviço com
+  tag própria (nectar-ai) recebe o próximo número dele: a master ganha a alpha, por fast-forward ou
+  merge, e sobe junto com o bump e a tag.
 
 **Precisa de:** clone com `origin` e permissão de push de tag. O preparo usa também
 `YOUTRACK_API_TOKEN` com escrita e o token do Bitbucket (PRs). A lista de projetos fica em
