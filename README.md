@@ -13,7 +13,7 @@ instale só o que faz sentido na máquina.
 | **bug-diagnostico** | Investigação de bug até a causa raiz, sem gerar correção | NectarCRM (Struts + AngularJS) |
 | **bug-guardrail** | Cancela que não abre até causa raiz, cenários de teste e escopo existirem | NectarCRM (Struts + AngularJS) |
 | **revisar-pr-bitbucket** | Revisa PRs do Bitbucket em três perguntas — resolve, quebra, abre brecha — e aplica: comentário + request changes, ou aprovação | genérico (Bitbucket + YouTrack) |
-| **montar-versao** | Prepara a próxima versão de bugfix no YouTrack (bump, tickets com commit na alpha ou PR aberto, ticket de versão) e monta a versão principal ou um hotfix só com os commits escolhidos, com tag e push | NectarCRM (padrões trocáveis por variável) |
+| **montar-versao** | Prepara a próxima versão de bugfix no YouTrack (bump, tickets com código na alpha, ticket de versão) e monta a versão principal ou um hotfix só com os commits escolhidos, com tag e push | NectarCRM (padrões trocáveis por variável) |
 | **vigia** | Mod: painel que acompanha outra sessão do Claude Code e explica o que ela faz e por quê, com CUIDADO nas decisões sérias | genérico |
 
 ## Instalação
@@ -322,7 +322,7 @@ Versão e hotfix sem levar a alpha inteira. Tudo entra na alpha primeiro; daí:
   YouTrack, a skill:
   - cria a versão no campo Versão;
   - põe nela os tickets não encerrados (inclusive Reprovado), de todo projeto com o campo Versão
-    menos o PID, que têm commit ou PR aberto no ramo de teste (alpha ou homolog) de um projeto que
+    menos o PID, que têm commit no ramo de teste (alpha ou homolog) de um projeto que
     sobe na segunda, e a sobra da versão anterior;
   - imprime um mapa do que entra e do que fica fora, agrupado por motivo;
   - abre o ticket de versão para a infra, datado na próxima segunda.
@@ -336,7 +336,7 @@ Versão e hotfix sem levar a alpha inteira. Tudo entra na alpha primeiro; daí:
 - **Versão principal** `vYY.T.NNN` (T = trimestre, NNN recomeça a cada trimestre): commit de bump
   do pom em cima da ponta da alpha, com a tag. Dá push na tag e no bump na alpha, juntos (atômico).
   Se o preparo já fez o bump, a tag vai na ponta. Em seguida, a skill acerta no YouTrack os tickets
-  que ganharam commit ou PR na semana e a linha App do ticket de versão.
+  que ganharam commit na semana e a linha App do ticket de versão.
 - **Hotfix** `vYY.T.NNN.H`: parte da versão ou hotfix mais recente (ou de uma principal escolhida),
   cria `hotfix/<versão>` num worktree e aplica por cherry-pick só os commits pedidos, na ordem em que
   entraram na alpha. Não mexe no pom. Dá push na branch e na tag.

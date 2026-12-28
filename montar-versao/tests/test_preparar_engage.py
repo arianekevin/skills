@@ -447,7 +447,7 @@ class QuemEntraNoPlano(unittest.TestCase):
         self.assertEqual(self.falso.escritas(), [])
         return saida.getvalue(), erro.getvalue()
 
-    def test_estado_nao_encerrado_entra_por_commit_ou_por_pr_aberto(self):
+    def test_estado_nao_encerrado_entra_por_commit_e_so_pr_aberto_fica_pendente(self):
         for chave, estado in (("WEB-601", "Commit feito"), ("WEB-602", "Reprovado"), ("WEB-603", "Finalizado"),
                               ("WEB-604", "Em desenvolvimento")):
             no_engage(self.falso, chave, estado)
@@ -457,13 +457,10 @@ class QuemEntraNoPlano(unittest.TestCase):
         for n, chave in enumerate(("WEB-601", "WEB-602", "WEB-603", "WEB-605", "WEB-404404")):
             self.pr(n + 1, f"{chave} fix: algo")
         saida, _ = self.plano()
-        self.assertEqual(sorted(re.findall(r"^  (WEB-6\d\d)  ", saida, re.M)), ["WEB-601", "WEB-602", "WEB-604", "WEB-605"])
-        self.assertIn("  WEB-601  nectarcrm (PR #1)  Ticket WEB-601", saida)
-        self.assertIn("  WEB-602  nectarcrm (PR #2)  Ticket WEB-602", saida)
+        self.assertEqual(re.findall(r"^  (WEB-6\d\d)  ", saida, re.M), ["WEB-604"])
         self.assertIn("  WEB-604  nectarcrm (commit)  Ticket WEB-604", saida)
-        self.assertIn("  WEB-605  nectarcrm (PR #4)  Ticket WEB-605", saida)
         self.assertIn("    código no ramo de teste, ainda sem tag (1): WEB-604\n", saida)
-        self.assertIn("    só PR aberto para o ramo de teste (3): WEB-601 WEB-602 WEB-605\n", saida)
+        self.assertIn("    pendente, só PR aberto (3): nectarcrm: WEB-601 (PR #1) WEB-602 (PR #2) WEB-605 (PR #4)\n", saida)
         self.assertIn("    citado no código, mas encerrado (1): Finalizado: WEB-603\n", saida)
         self.assertIn("    ticket não encontrado no Engage (1): WEB-404404\n", saida)
 
@@ -519,11 +516,43 @@ class QuemEntraNoPlano(unittest.TestCase):
         self.assertIn("    sobra da v26.4.016 (1): DEL-670\n", saida)
         self.assertIn("  DEL-670  sobra da v26.4.016 (Novo)  [troca v26.4.016]", saida)
 
-    def test_ja_na_versao_sem_codigo_aparece_a_parte(self):
+    def test_sobra_com_pr_aberto_entra_antes_e_depois_da_troca_de_versao(self):
+        self.falso.buscas["WEB"] = []
+        self.pr(7, "DEL-671 fix: ainda no PR")
+        for versao, motivo in (("v26.4.016", "sobra da v26.4.016"), ("v26.4.017", "já com a v26.4.017 no campo, sem código novo")):
+            for projeto in ("WEB", "DEL"):
+                self.falso._campo(projeto, "Versão")["options"].append({"id": f"{projeto}{versao}", "name": versao, "color": None})
+            no_engage(self.falso, "DEL-671", "Reprovado", versao)
+            self.falso.buscas["DEL"] = [{"key": "DEL-671", "title": "Sobra", "state": {"name": "Reprovado"},
+                                         "fieldValues": [{"name": "Versão", "value": versao}]}]
+            saida, _ = self.plano()
+            self.assertIn(f"  Entra (1):\n    {motivo} (1): DEL-671\n  Fica fora (0):\n", saida)
+            self.assertIn("nectarcrm (PR #7)", saida)
+
+    def test_so_pr_aberto_nao_poe_servico_na_versao_nem_pede_confirmacao(self):
+        self.falso.buscas["WEB"] = []
+        for repo in ("sparknectarbi", "projeto-novo"):
+            clone = self.clone(repo)
+            self.commit(clone, "chore: antigo")
+            self.git(clone, "tag", "v26.4.016")
+        self.pr(8, "WEB-672 fix: no BI", "sparknectarbi")
+        self.pr(9, "WEB-672 fix: no projeto novo", "projeto-novo")
+        no_engage(self.falso, "WEB-672", "Novo")
+        saida, _ = self.plano()
+        self.assertIn("    pendente, só PR aberto (1): projeto-novo + sparknectarbi: WEB-672 (PR #9, #8)\n", saida)
+        self.assertIn("Serviços na versão: nenhum\n", saida)
+        self.assertNotIn("A CONFIRMAR", saida)
+        self.assertNotIn("Vão para o Claude Bot", saida)
+
+    def test_ja_na_versao_sem_codigo_entra_pelo_campo(self):
+        self.falso._campo("WEB", "Versão")["options"].append({"id": "v017", "name": "v26.4.017", "color": None})
+        self.falso.buscas["WEB"] = [{"key": "WEB-611", "title": "Já na versão", "state": {"name": "Novo"},
+                                     "fieldValues": [{"name": "Versão", "value": "v26.4.017"}]}]
         na_busca(self.falso, "WEB-611", "Apto para teste", versao="v26.4.017")
         na_busca(self.falso, "WEB-612", "Apto para teste", versao="v26.4.012")
         saida, _ = self.plano()
-        self.assertIn("  Já com a v26.4.017 no campo, sem código novo achado (1): WEB-611\n", saida)
+        self.assertIn("  Entra (1):\n    já com a v26.4.017 no campo, sem código novo (1): WEB-611\n", saida)
+        self.assertNotIn("Vão para o Claude Bot", saida)
         self.assertIn("    com outra versão no campo, sem código achado (1): v26.4.012: WEB-612\n", saida)
 
     def test_projeto_que_nao_sobe_e_ticket_a_pedido_ficam_fora_com_o_motivo(self):

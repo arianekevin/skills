@@ -5,7 +5,7 @@
 
 1. Cria o valor <versão> no campo "Versão" do WEB e do PID (cada projeto tem o seu).
 2. Acha os tickets em qualquer estado não encerrado (inclusive Reprovado) que têm commit na
-   alpha ainda fora da última versão, ou PR aberto para a alpha, no nectarcrm ou num serviço que
+   alpha ainda fora da última versão, no nectarcrm ou num serviço que
    sobe junto (sparknectarbi, automation-flow). Põe a versão no campo "Versão" deles.
    Serviço com commit no ramo de teste que a última principal dele não tem entra na versão
    mesmo sem ticket: a versão leva tudo que foi commitado. Projeto "fora" não.
@@ -42,6 +42,7 @@ ESTADOS_DA_BUSCA = (ESTADO, "Aprovado")
 ESTADOS_DE_VALIDACAO = ("Commit feito", ESTADO, "Em teste", "Reprovado", "Aguardando resposta")
 LIMITE_DE_PENDENTES = 5000
 CONSULTAS_EM_PARALELO = 6
+FORA_SO_PR = "pendente, só PR aberto"
 FORA_PUBLICADO = "código já publicado, validação pendente"
 FORA_ENCERRADO = "citado no código, mas encerrado"
 FORA_SEM_CAMPO = "projeto sem o campo Versão"
@@ -52,7 +53,7 @@ FORA_NAO_SOBE = "só em projeto que não sobe na versão"
 FORA_OUTRA_LINHA = "fica na versão de outra linha"
 FORA_A_PEDIDO = "fora a pedido (SEM_TICKET)"
 FORA_SEM_CODIGO = "com outra versão no campo, sem código achado"
-MOTIVOS_DE_FORA = (FORA_PUBLICADO, FORA_SEM_CODIGO, FORA_ENCERRADO, FORA_SEM_CAMPO, FORA_NAO_ACHADO, FORA_PID,
+MOTIVOS_DE_FORA = (FORA_SO_PR, FORA_PUBLICADO, FORA_SEM_CODIGO, FORA_ENCERRADO, FORA_SEM_CAMPO, FORA_NAO_ACHADO, FORA_PID,
                    FORA_DO_PEDIDO, FORA_NAO_SOBE, FORA_OUTRA_LINHA, FORA_A_PEDIDO)
 ESTADOS_ENCERRADOS = ("Finalizado", "Cancelado", "Duplicado", "Done")
 CAMPO = "Versão"
@@ -735,10 +736,20 @@ def separar_a_pedido(entram):
     return [i for i in entram if i not in pedidos], [i for i in entram if i in pedidos]
 
 
-def motivos_de_entrada(anterior):
-    return (("commit", "código no ramo de teste, ainda sem tag"), ("PR", "só PR aberto para o ramo de teste"),
-            ("citado", "projeto sem clone, citado no ticket"), ("sobra", f"sobra da {anterior}"),
-            ("hotfix", f"código num hotfix da {anterior}, sem versão no campo"))
+def separar_so_pr(achados, com_commit):
+    so_pr = {}
+    for s in list(achados):
+        for i in [i for i, onde in achados[s].items() if onde[0].startswith("PR ")]:
+            so_pr.setdefault(i, {})[s] = achados[s].pop(i)[0]
+        if not achados[s] and s not in com_commit:
+            del achados[s]
+    return so_pr
+
+
+def motivos_de_entrada(anterior, versao):
+    return (("commit", "código no ramo de teste, ainda sem tag"), ("citado", "projeto sem clone, citado no ticket"), ("sobra", f"sobra da {anterior}"),
+            ("hotfix", f"código num hotfix da {anterior}, sem versão no campo"),
+            ("campo", f"já com a {versao} no campo, sem código novo"))
 
 
 def ordenar_nomes(nomes):
@@ -846,6 +857,10 @@ def main():
         sobras = sobras_da_anterior(anterior)
         for i, (issue, _) in sobras.items():
             por_id.setdefault(i, issue)
+    na_versao = {} if so_git else {i: issue for i, (issue, _) in sobras_da_anterior(a.versao).items()
+                                   if campo(issue, CAMPO) == a.versao}
+    for i, issue in na_versao.items():
+        por_id.setdefault(i, {**issue, "pelo_codigo": True})
     citados = {}  # slug -> ids que citam o repo no texto
     for i in aptos:
         texto = (i.get("description") or "") + " ".join(c.get("text") or "" for c in i.get("comments", []))
@@ -925,6 +940,8 @@ def main():
                 print("\t".join([s, str(c["n"]), c["ramo"], clones[s], "; ".join(c["avisos"]) or "-"]))
         return
 
+    prs_abertos = separar_so_pr(achados, {s for s, c in candidatos.items() if c["n"]})
+
     # Quem sobe na segunda. Projeto com ticket ou commit que a lista não conhece trava a gravação.
     # SEM_SERVICO="slug1 slug2": candidatos que quem acionou deixou fora desta versão.
     sem_servico = set(os.environ.get("SEM_SERVICO", "").split())
@@ -959,6 +976,16 @@ def main():
         if anterior and tag.startswith(anterior + ".") and not campo(por_id[i], CAMPO):
             origem[i] = [f"{s} (hotfix {tag}, sem versão)"]
             tipos[i] = {"hotfix"}
+    for i in set(na_versao) | {i for i in prs_abertos if campo(por_id[i], CAMPO) == a.versao}:
+        if i not in origem and i not in so_fora:
+            origem[i] = [f"já com a {a.versao} no campo"]
+            tipos[i] = {"campo"}
+    for i, onde in prs_abertos.items():
+        if i in origem:
+            origem[i] += [f"{s} ({pr})" for s, pr in onde.items()]
+        else:
+            numeros = ", ".join(pr.removeprefix("PR ") for pr in onde.values())
+            agrupar(fica_fora, FORA_SO_PR, f"{i} (PR {numeros})", " + ".join(onde))
     entram = ordenar(origem)
     # Versão de outra linha (Vue, hotfix do Vue...) no campo: trocar apaga a dela; só com confirmação.
     outra_linha = [i for i in entram if campo(por_id[i], CAMPO) and campo(por_id[i], CAMPO) != a.versao
@@ -977,11 +1004,10 @@ def main():
     for i in mantidos:
         agrupar(fica_fora, FORA_OUTRA_LINHA, i, campo(por_id[i], CAMPO))
     for i in so_fora:
-        if i not in origem:
+        if i not in origem and i not in prs_abertos:
             agrupar(fica_fora, FORA_NAO_SOBE, i, ", ".join(s for s in achados if i in achados[s]))
-    ja_na_versao = [i for i in pendentes if i not in origem and campo(por_id[i], CAMPO) == a.versao]
     sem_codigo = []
-    for i in set(pendentes) - set(origem) - set(so_fora) - set(ja_na_versao):
+    for i in set(pendentes) - set(origem) - set(so_fora) - set(prs_abertos):
         if i in publicados:
             agrupar(fica_fora, FORA_PUBLICADO, i, publicados[i][0])
         elif campo(por_id[i], CAMPO):
@@ -990,7 +1016,7 @@ def main():
             sem_codigo.append(i)
     entradas = {}
     for i in entram:
-        motivo = next(texto for tipo, texto in motivos_de_entrada(anterior) if tipo in tipos[i])
+        motivo = next(texto for tipo, texto in motivos_de_entrada(anterior, a.versao) if tipo in tipos[i])
         agrupar(entradas, motivo, i)
 
     if a.outros_material or a.outros:
@@ -1043,10 +1069,8 @@ def main():
     print(f"Versão:  {a.versao}  (campo {CAMPO}: {'criar em ' + ', '.join(faltam_valor) if faltam_valor else 'já existe'})")
     print(f"Subida:  {nome_do_dia(subida)} {subida:%d/%m}" + ("" if com_app else " (só insider, sem App)"))
     print(f"Mapa da {a.versao}:")
-    print("\n".join(linhas_do_mapa("Entra", entradas, [texto for _, texto in motivos_de_entrada(anterior)])
+    print("\n".join(linhas_do_mapa("Entra", entradas, [texto for _, texto in motivos_de_entrada(anterior, a.versao)])
                     + linhas_do_mapa("Fica fora", fica_fora, MOTIVOS_DE_FORA)))
-    if ja_na_versao:
-        print(f"  Já com a {a.versao} no campo, sem código novo achado ({len(ja_na_versao)}): {' '.join(ordenar(ja_na_versao))}")
     if sem_codigo:
         print(f"  Em estado de validação, sem versão e sem código achado ({len(sem_codigo)}): {contagem_por_projeto(sem_codigo)}")
     print(f"Entram ({len(entram)}):")
