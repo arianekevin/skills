@@ -323,12 +323,14 @@ Versão e hotfix sem levar a alpha inteira. Tudo entra na alpha primeiro; daí:
   - cria a versão no campo Versão;
   - põe nela os tickets não encerrados (inclusive Reprovado), de todo projeto com o campo Versão
     menos o PID, que têm commit no ramo de teste (alpha ou homolog) de um projeto que
-    sobe na segunda, e a sobra da versão anterior;
+    sobe na segunda. Ticket aberto da versão anterior sem commit depois da última tag fica nela;
   - imprime um mapa do que entra e do que fica fora, agrupado por motivo;
   - abre o ticket de versão para a infra, datado na próxima segunda.
 
   - abre os tickets "Outros ajustes - <seções>" no WEB. Eles cobrem o que sobe sem ticket na
     versão (LAT, DEL, commit sem ticket) e dizem as áreas a testar, agrupadas por seção do CRM.
+    Só vão para "Apto para teste" com a build no ar; até lá ficam em "Commit feito";
+  - mostra, por projeto, a revisão que está no ambiente de teste (TeamCity) e o que ainda falta nela.
 
   Projeto ou ticket em dúvida trava a gravação até quem acionou confirmar. Ticket com versão
   de outra linha (Vue) se troca (`--trocar`) ou fica nela (`--manter`).
@@ -352,7 +354,7 @@ desfaz tudo e aponta os commits da alpha que mexem nos mesmos arquivos, candidat
   merge, e sobe junto com o bump e a tag.
 
 **Precisa de:** clone com `origin` e permissão de push de tag. O preparo usa também
-`YOUTRACK_API_TOKEN` com escrita e o token do Bitbucket (PRs). A lista de projetos fica em
+`YOUTRACK_API_TOKEN` com escrita, o token do Bitbucket (PRs) e um do TeamCity (leitura). A lista de projetos fica em
 `~/.claude/montar-versao/projetos.conf`. Padrões do NectarCRM trocáveis por
 `ALPHA`, `POM` e `ARTIFACT`.
 

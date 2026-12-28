@@ -86,7 +86,7 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    - número da próxima principal;
    - bump do pom;
    - mapa do que entra e do que fica fora, agrupado por motivo (ver Mapa);
-   - tickets que entram, com o motivo de cada um: commit e em qual projeto, ou sobra;
+   - tickets que entram, com o motivo de cada um: commit e em qual projeto;
    - serviços que entram;
    - descrição do ticket de versão.
 2. **Resolva o que vier `A CONFIRMAR` perguntando a quem acionou a skill** (escolha para
@@ -140,7 +140,8 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
       - as menores se juntam, até 8 pontos por ticket;
       - junte seções próximas: Oportunidades com Qualificação, Tarefas com Compromissos.
       Organize os tickets de forma fluida.
-   4. Escreva o agrupamento num JSON:
+   4. Escreva o agrupamento num JSON que dure até a build, em
+      `~/.claude/montar-versao/outros-<versão>.json` (a promoção usa o mesmo arquivo):
       ```json
       {"tickets": [{"secoes": [{"nome": "Oportunidades", "itens": [
           {"testar": "Mudar etapa pelo stepper e pela barra lateral", "commits": ["4a022a5909"]}]},
@@ -155,16 +156,33 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    - seção repetida;
    - ticket que junta seções e passa de 8 itens (`OUTROS_LIMITE`).
 
-   Cada ticket nasce no WEB, tipo bug, prioridade baixa, em "Apto para teste", com Ambiente
+   Cada ticket nasce no WEB, tipo bug, prioridade baixa, com Ambiente
    de Teste Alpha e o campo Versão. O título é "Outros ajustes - <seções>". Rodar de novo atualiza o ticket de mesmo
    título. Se o agrupamento mudou, o ticket com título que não existe mais sai como
    `SOBROU`: leve isso a quem acionou.
 
-**Sobra da versão anterior.** Entra sempre, de qualquer projeto com o campo Versão e em
-qualquer estado, todo ticket com a versão principal anterior no campo (`vYY.T.NNN` ou
-`vueYY.T.NNN`) que **não** está Aprovado nem encerrado (Finalizado, Cancelado, Duplicado ou
-Done). Entra também o ticket em estado de validação, sem versão no campo, cujo código saiu num
-hotfix da principal anterior (`vYY.T.NNN.H`).
+   **Estado: "Apto para teste" só com a build no ar.** Os tickets levam tudo que está no ramo, mas
+   cada um só vai para "Apto para teste" se o ambiente de teste já tem **todos** os commits dos itens
+   dele. Faltando um, ele fica em "Commit feito" e o plano diz qual (repo, sha, assunto). Repo não
+   conferido (ver Ambiente de teste) conta como falta. Rodar de novo depois da build promove; se um
+   ticket em "Apto para teste" ganha item fora da build, volta. Em qualquer outro estado (Em teste,
+   Aprovado, Reprovado...) o script não mexe.
+
+   **Ticket esperando build: avise a Ariane.** O script comenta em cada um, uma vez por espera,
+   mencionando `@ariane.casas` (`PREPARAR_AVISAR` troca), e termina com o bloco `Avisar Ariane`: os
+   tickets com link, o que falta e o comando que promove. Depois da gravação, mande também uma
+   PushNotification para ela com essa informação: "liberar para teste quando a build for feita", os
+   tickets e o que falta. Não deixe agente, cron nem processo esperando a build. Se o ramo andou até
+   lá, o comando pede item para os commits novos: refaça o agrupamento a partir do anterior.
+
+**Sobra da versão anterior.** Ticket em aberto com a versão principal anterior no campo
+(`vYY.T.NNN` ou `vueYY.T.NNN`) só recebe a nova se tem commit no ramo de teste ainda fora da
+última tag de versão, num projeto que sobe na versão. Sem isso ele fica na anterior, com o campo
+intocado, em qualquer estado: código que já saiu na tag, só PR aberto, commit só em projeto `fora`,
+só o link de um projeto sem clone no texto, ou nenhum código. O mapa mostra cada um em `Fica fora`.
+
+Ticket em estado de validação, sem versão no campo, cujo código saiu num hotfix da principal
+anterior (`vYY.T.NNN.H`) entra na nova.
 
 Estados de validação: Commit feito, Apto para teste, Em teste, Reprovado e Aguardando resposta.
 Ticket nesses estados com código publicado em tag mais antiga **não** muda de versão: só aparece
@@ -174,13 +192,14 @@ O Aprovado da anterior só muda de versão pelo código: se tem commit no ramo q
 anterior não tem, entra como qualquer outro ticket. A data da
 aprovação não conta: o QA aprova depois da tag, testando no insider, e o código já subiu com ela.
 
-Esses tickets trocam a versão anterior pela nova sem A CONFIRMAR, mesmo os da linha `vue…`.
-O plano mostra o motivo de cada um ("sobra da … (estado)").
+A sobra com commit novo troca a versão anterior pela nova sem A CONFIRMAR, mesmo a da linha
+`vue…`. O plano mostra o commit e "sobra da … (estado)".
 
 **Novo sem dono vai para o Claude Bot.** Ticket do WEB que entra na versão em estado Novo, sem
 responsável, que não é Task e não tem as tags "Backlog" nem "Aguardando produto", recebe o
 Claude Bot como responsável no mesmo passo da troca de versão. Sem isso o agente de bugfix
-nunca o pega: a fila de novos dele só aceita ticket sem Versão. Quem já tem responsável não é
+nunca o pega: a fila de novos dele só aceita ticket sem Versão. O Novo que fica na versão anterior
+por não ter commit não passa por aqui: segue sem responsável. Quem já tem responsável não é
 tocado, nem o Novo que não é sobra e entrou pelo commit: ele já tem código. O plano lista
 os IDs ("Vão para o Claude Bot").
 Ticket PID nunca troca de versão: cada versão tem o seu, criado para ela, mesmo aberto.
@@ -192,8 +211,8 @@ encerrado, inclusive Reprovado e Commit feito, com commit no ramo de teste que a
 projeto não tem. Encerrado (Finalizado, Cancelado, Duplicado ou Done) não entra.
 **Ticket que só tem PR aberto não entra**, nem no preparo nem na montagem: não ganha a versão nem
 responsável, não põe serviço na versão e sai no mapa como pendente, com o número do PR. Mergeou
-antes da montagem, a montagem o põe na versão. A sobra da principal anterior entra com ou sem PR
-aberto, e quem já está com a versão no campo continua nela.
+antes da montagem, a montagem o põe na versão. Vale também para a sobra da principal anterior.
+Quem já está com a versão nova no campo continua nela.
 
 O script acha os tickets pelas chaves citadas nos commits e nos PRs, e busca por
 estado os que estão em validação. O ramo de teste
@@ -208,6 +227,7 @@ vale para "Apto para teste".
 do que entra e do que fica fora, uma linha por motivo. Mostre-o inteiro a quem acionou: é nele que
 se vê o que está ou não subindo. Ficam fora:
 - só PR aberto, com o número do PR, agrupado pelo projeto;
+- em aberto na versão anterior, sem commit novo: fica nela, agrupado pela versão do campo;
 - código já publicado em tag anterior e validação ainda pendente, agrupado pela tag;
 - outra versão no campo, sem código achado;
 - citado no código, mas encerrado;
@@ -220,6 +240,13 @@ entre os que entram, com esse motivo. No fim saem, só em número por projeto, o
 estado de validação sem versão nem código achado. Commit
 antigo que cita a chave de antes da mudança de projeto não é ligado ao ticket nessa conta.
 
+**Ambiente de teste.** Logo abaixo do mapa sai, por repo da versão, a revisão que está no ambiente
+(a da última build de deploy com sucesso do ramo de teste no TeamCity), quantos commits do ramo
+faltam, o que a última build fez e os tickets da versão com commit ainda fora. É informação: não muda
+estado nem campo desses tickets. `NÃO CONFERIDO` diz o motivo: TeamCity não respondeu, ou repo sem
+build de deploy para teste (nectar-auth, mailcenter, leads-polling). `SEM_CONFERIR_AMBIENTE="slug ..."`
+pula a conferência desses repos, e `=1` a de todos: só com o ok de quem acionou.
+
 **Ticket que mudou de projeto.** O commit pode citar a chave antiga (WEB-31099 virou
 DEL-2594). O Engage acha o ticket pela chave antiga, e o plano mostra a chave atual com
 "citado como WEB-31099". Ele entra como os outros (qualquer estado não encerrado),
@@ -230,6 +257,9 @@ O nectarcrm sempre entra. Os outros projetos seguem o `projetos.conf`:
 - `ramo=<branch>` na linha do projeto: a versão do serviço sai desse ramo, não do de teste.
   O nectar-auth usa `ramo=master` (a alpha dele leva a rota do NDesk, que não vai para
   produção); na montagem, `ALPHA=origin/master montar.sh servico`.
+- `build=<buildType>`: a build do TeamCity que publica o ramo de teste. Os repos conhecidos já têm a
+  deles no script (`BUILDS_DE_TESTE` em `scripts/ambiente.py`); `build=nenhuma` tira. Para o CRM, a
+  linha é `nectarcrm entra crm build=<buildType>`.
 - `producao=<branch> tag=<prefixo>`, sempre juntos: serviço com numeração própria. Não recebe a tag
   do CRM (ver nectar-ai).
 - `entra`: o ticket entra na versão, e o projeto ganha a linha `Imagem do serviço <rótulo>:
@@ -454,4 +484,8 @@ sairia numa branch de backup. Hotfix não promove.
 - Saída 5 → há projeto ou ticket a confirmar, ou o valor da versão falta num projeto e o
   token não é admin dele; nenhum ticket foi gravado no Engage.
 - Credenciais do Engage: `ENGAGE_URL` e `ENGAGE_TOKEN_ARI` do ambiente, ou de
-  `~/.config/youtrack/env.engage`.
+  `~/.config/youtrack/env.engage`. O comentário para a Ariane sai pelo `ENGAGE_TOKEN_BOT` (mesmos
+  lugares). Sem ele, sai pelo token dela, e o Engage não notifica quem é dona do token: o script avisa,
+  e a PushNotification é o único aviso.
+- Credenciais do TeamCity (só leitura): `TEAMCITY_URL` e `TEAMCITY_TOKEN` do ambiente, ou
+  `TEAMCITY_RUN_TOKEN` de `~/.config/ndesk-teamcity.env`.

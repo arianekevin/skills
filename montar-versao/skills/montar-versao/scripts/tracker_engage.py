@@ -27,11 +27,11 @@ def arquivo_de_credenciais():
     return os.path.expanduser(os.environ.get("ENGAGE_ENV", ARQUIVO_DE_CREDENCIAIS))
 
 
-def _ler_arquivo_de_credenciais():
+def ler_credenciais_de(caminho):
     valores = {}
-    if not os.path.exists(arquivo_de_credenciais()):
+    if not os.path.exists(caminho):
         return valores
-    with open(arquivo_de_credenciais()) as arquivo:
+    with open(caminho) as arquivo:
         for linha in arquivo:
             linha = linha.strip()
             if not linha or linha.startswith("#") or "=" not in linha:
@@ -44,12 +44,16 @@ def _ler_arquivo_de_credenciais():
 def credenciais():
     url, token = os.environ.get("ENGAGE_URL"), os.environ.get("ENGAGE_TOKEN_ARI")
     if not (url and token):
-        do_arquivo = _ler_arquivo_de_credenciais()
+        do_arquivo = ler_credenciais_de(arquivo_de_credenciais())
         url = url or do_arquivo.get("ENGAGE_URL") or URL_PADRAO
         token = token or do_arquivo.get("ENGAGE_TOKEN_ARI")
     if not token:
         sair(f"ENGAGE_TOKEN_ARI não está no ambiente nem em {arquivo_de_credenciais()}", 2)
     return url.rstrip("/"), token
+
+
+def token_do_bot():
+    return os.environ.get("ENGAGE_TOKEN_BOT") or ler_credenciais_de(arquivo_de_credenciais()).get("ENGAGE_TOKEN_BOT")
 
 
 def sair(mensagem, codigo):
@@ -70,12 +74,12 @@ def _corpo_do_erro(e):
     return codigo, mensagem
 
 
-def chamar(caminho, params=None, metodo="GET", corpo=None):
+def chamar(caminho, params=None, metodo="GET", corpo=None, outro_token=None):
     url, token = credenciais()
     endereco = f"{url}/api/tracker/{caminho}"
     if params:
         endereco += "?" + urllib.parse.urlencode(params, doseq=True)
-    cabecalhos = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+    cabecalhos = {"Accept": "application/json", "Authorization": f"Bearer {outro_token or token}"}
     dados = None
     if corpo is not None:
         cabecalhos["Content-Type"] = "application/json"
@@ -97,9 +101,9 @@ def chamar(caminho, params=None, metodo="GET", corpo=None):
             raise ErroEngage(e.code, codigo, mensagem)
 
 
-def pedir(caminho, params=None, metodo="GET", corpo=None):
+def pedir(caminho, params=None, metodo="GET", corpo=None, outro_token=None):
     try:
-        return chamar(caminho, params, metodo, corpo)
+        return chamar(caminho, params, metodo, corpo, outro_token)
     except ErroEngage as e:
         sair(f"Engage: {metodo} {caminho} → HTTP {e.status}: {e.mensagem}", 4)
 
@@ -190,11 +194,15 @@ def achar(chave):
         sair(f"Engage: GET issues/{chave} → HTTP {e.status}: {e.mensagem}", 4)
 
 
+def atividades(chave):
+    return pedir(f"issues/{chave}/activities").get("activities") or []
+
+
 def ticket(chave, comentarios=False):
     convertido = _do_detalhe(_detalhe_bruto(chave))
     if comentarios:
-        atividades = pedir(f"issues/{convertido['idReadable']}/activities").get("activities") or []
-        convertido["comments"] = [{"text": a.get("body") or ""} for a in atividades if a.get("kind") == "comentario"]
+        convertido["comments"] = [{"text": a.get("body") or ""} for a in atividades(convertido["idReadable"])
+                                  if a.get("kind") == "comentario"]
     return convertido
 
 
@@ -273,6 +281,18 @@ def id_do_estado(chave_do_projeto, nome):
     if not estado:
         sair(f"Engage: projeto {chave_do_projeto} não tem o estado {nome}", 4)
     return estado["id"]
+
+
+def por_estado(chave, de, para):
+    atual = _detalhe_bruto(chave)
+    if (atual.get("state") or {}).get("name") != de:
+        return False
+    pedir(f"issues/{atual['key']}", metodo="PATCH", corpo={"stateId": id_do_estado(atual["project"]["key"], para)})
+    return True
+
+
+def comentar(chave, texto):
+    pedir(f"issues/{chave}/comments", metodo="POST", corpo={"body": texto}, outro_token=token_do_bot())
 
 
 def criar(chave_do_projeto, titulo, descricao, tipo, prioridade, responsavel, campos, estado=None):

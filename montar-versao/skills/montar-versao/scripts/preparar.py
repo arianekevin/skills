@@ -16,7 +16,7 @@
 
 4. --outros-material imprime em JSON os commits da versão sem ticket nela (LAT, DEL, sem
    ticket...). --outros <json> recebe o agrupamento em seções que o agente faz e cria ou
-   atualiza no WEB os tickets "Outros ajustes - <seções>", em "Apto para teste". Ticket que
+   atualiza no WEB os tickets "Outros ajustes - <seções>". Ticket que
    junta seções vai até $OUTROS_LIMITE itens (8). --manter <IDs>: ticket com Versão de outra
    linha fica nela e sai desta.
 
@@ -28,8 +28,9 @@ $SERVICOS ("caminho:rótulo ..."; padrão sparknectarbi:BI3 e automation-flow:au
 irmãos do nectarcrm). $SEM_TICKET ("DEL-2594 ..."): tickets que ficam fora desta versão a pedido
 (não ganham Versão nem pedem o valor no projeto deles). Saída: 0 ok · 2 uso/validação · 4 falha de API · 5 projeto a confirmar (nada gravado).
 """
-import argparse, base64, concurrent.futures, datetime, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, concurrent.futures, datetime, hashlib, json, os, re, shlex, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
+import ambiente
 import tracker_engage as engage
 
 BB = "https://api.bitbucket.org/2.0/repositories"
@@ -38,12 +39,14 @@ PREFIXOS_QUE_NAO_SAO_TICKET = ("UTF", "SHA", "ISO")
 PROJETO_DA_VERSAO = "PID"
 DIAS_DE_APTO = 90
 ESTADO = "Apto para teste"
+ESTADO_SEM_BUILD = "Commit feito"
 ESTADOS_DA_BUSCA = (ESTADO, "Aprovado")
 ESTADOS_DE_VALIDACAO = ("Commit feito", ESTADO, "Em teste", "Reprovado", "Aguardando resposta")
 LIMITE_DE_PENDENTES = 5000
 CONSULTAS_EM_PARALELO = 6
 FORA_SO_PR = "pendente, só PR aberto"
 FORA_PUBLICADO = "código já publicado, validação pendente"
+FORA_SOBRA = "fica na versão anterior, sem commit novo"
 FORA_ENCERRADO = "citado no código, mas encerrado"
 FORA_SEM_CAMPO = "projeto sem o campo Versão"
 FORA_NAO_ACHADO = "ticket não encontrado no Engage"
@@ -53,7 +56,7 @@ FORA_NAO_SOBE = "só em projeto que não sobe na versão"
 FORA_OUTRA_LINHA = "fica na versão de outra linha"
 FORA_A_PEDIDO = "fora a pedido (SEM_TICKET)"
 FORA_SEM_CODIGO = "com outra versão no campo, sem código achado"
-MOTIVOS_DE_FORA = (FORA_SO_PR, FORA_PUBLICADO, FORA_SEM_CODIGO, FORA_ENCERRADO, FORA_SEM_CAMPO, FORA_NAO_ACHADO, FORA_PID,
+MOTIVOS_DE_FORA = (FORA_SO_PR, FORA_SOBRA, FORA_PUBLICADO, FORA_SEM_CODIGO, FORA_ENCERRADO, FORA_SEM_CAMPO, FORA_NAO_ACHADO, FORA_PID,
                    FORA_DO_PEDIDO, FORA_NAO_SOBE, FORA_OUTRA_LINHA, FORA_A_PEDIDO)
 ESTADOS_ENCERRADOS = ("Finalizado", "Cancelado", "Duplicado", "Done")
 CAMPO = "Versão"
@@ -62,6 +65,8 @@ OUTROS_LIMITE = int(os.environ.get("OUTROS_LIMITE", "8"))  # itens num ticket qu
 RESPONSAVEL = os.environ.get("PREPARAR_RESPONSAVEL", "Hugo_Freitas")
 BOT = os.environ.get("PREPARAR_BOT", "Claude Bot")
 PROJETO_DO_BOT = "WEB"
+AVISAR = os.environ.get("PREPARAR_AVISAR", "ariane.casas")
+PEDIDO_DE_LIBERACAO = "precisa liberar para teste quando a build for feita"
 TAGS_FORA_DO_BOT = {"Backlog", "Aguardando produto"}
 RESPONSAVEL_OUTROS = os.environ.get("PREPARAR_RESPONSAVEL_OUTROS", "Claude_Bot")
 PROJETO_DOS_OUTROS, OUTROS_TIPO, OUTROS_PRIORIDADE = "WEB", "bug", "baixa"
@@ -91,6 +96,7 @@ def tags_de_versao(repo):
 
 def tag_real(repo, tag):
     return tags_de_versao(repo).get(tag, tag)
+ASSUNTOS_DE_BUMP = ("chore: bump versao", "chore(version): bump pra ")
 RE_VUE = re.compile(r"^vue\d{2}\.[1-4]\.\d{3}(\.\d+)?$")
 A_DEFINIR = "a definir"
 # Linhas que são sempre do script: a App acompanha o insider de agora (principal anterior com o
@@ -358,6 +364,10 @@ def publicado_em_tag_propria(repo, slug, chaves):
     return achadas
 
 
+def no_ambiente(repo, sha, revisao):
+    return subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", sha, revisao], capture_output=True).returncode == 0
+
+
 def commits_da_versao(repo, base, fim, *producao):
     """Commits (sem merge e sem bump) de base..fim: [{sha, assunto, corpo, arquivos}]."""
     saida = git(repo, "log", "--no-merges", f"refs/tags/{tag_real(repo, base)}..{fim}" if base else fim, *producao, "--since=90 days ago",
@@ -365,7 +375,7 @@ def commits_da_versao(repo, base, fim, *producao):
     commits = []
     for bloco in saida.split("\x1e")[1:]:
         sha, assunto, corpo, arquivos = bloco.split("\x1f")
-        if assunto.startswith(("chore: bump versao", "chore(version): bump pra ")):
+        if assunto.startswith(ASSUNTOS_DE_BUMP):
             continue
         commits.append({"sha": sha, "assunto": assunto, "corpo": corpo.strip(),
                         "arquivos": [l for l in arquivos.split("\n") if l.strip()]})
@@ -396,12 +406,119 @@ def material_outros(crm, crm_slug, clones, servicos, versao, entram):
     return mat
 
 
+def conferencia_pulada(slug):
+    pulados = os.environ.get("SEM_CONFERIR_AMBIENTE", "").split()
+    return "1" in pulados or slug in pulados
+
+
+def commits_fora_do_ambiente(repo, revisao, *refs):
+    log = git(repo, "log", "--no-merges", "--format=%x1e%s%x1f%b", *refs, "--not", revisao)
+    commits = [bloco.partition("\x1f") for bloco in log.split("\x1e")[1:]]
+    return [f"{assunto} {corpo}" for assunto, _, corpo in commits if not assunto.startswith(ASSUNTOS_DE_BUMP)]
+
+
+def ler_ambiente(repo, slug):
+    if conferencia_pulada(slug):
+        return {"pulado": True, "motivo": "conferência pulada (SEM_CONFERIR_AMBIENTE)"}
+    if not repo:
+        return {"motivo": "sem clone local"}
+    tipo = BUILD_DE_TESTE.get(slug)
+    if not tipo:
+        return {"motivo": "sem build de teste mapeada"}
+    ramo = ramo_de_teste(repo, slug)
+    try:
+        atual, ultima = ambiente.no_ar(tipo, ramo.removeprefix("origin/"), TAG_PROPRIA.get(slug, {}).get("tag"))
+    except ambiente.NaoConferido as e:
+        return {"motivo": str(e)}
+    revisao = next((r for r in ambiente.revisoes(atual) if no_ambiente(repo, r, r)), None)
+    if not revisao:
+        return {"motivo": f"a revisão da {ambiente.nome(atual)} não está no clone"}
+    refs = [ramo_da_versao(repo, slug), *ramos_de_producao(slug)]
+    return {"repo": repo, "revisao": revisao, "atual": atual, "ultima": ultima, "refs": refs,
+            "fora": commits_fora_do_ambiente(repo, revisao, *refs)}
+
+
+def linhas_do_ambiente(ambientes, entram, chave_antiga):
+    linhas = ["Ambiente de teste (o que já está publicado):"]
+    for slug, amb in ambientes.items():
+        if "revisao" not in amb:
+            linhas.append(f"  {slug}: NÃO CONFERIDO: {amb['motivo']}")
+            continue
+        falta = f"faltam {len(amb['fora'])} commit(s) de {' e '.join(amb['refs'])}" if amb["fora"] else "nada falta"
+        depois = f"; {ambiente.situacao(amb['ultima'])}" if amb["ultima"]["id"] != amb["atual"]["id"] else ""
+        linhas.append(f"  {slug}: em {amb['revisao'][:10]} ({ambiente.nome(amb['atual'])}, {ambiente.quando(amb['atual'])}); {falta}{depois}")
+        citadas = chaves_citadas("\n".join(amb["fora"]))
+        fora = [i for i in entram if i in citadas or chave_antiga.get(i) in citadas]
+        if fora:
+            linhas.append(f"    tickets da versão com commit fora ({len(fora)}): {' '.join(fora)}")
+    return linhas
+
+
+def falta_na_build(secoes, por_sha, ambientes):
+    faltam = []
+    for sha in dict.fromkeys(sha for x in secoes for it in x["itens"] for sha in it["commits"]):
+        c = por_sha[sha]
+        amb = ambientes.get(c["repo"]) or {"motivo": "ambiente não lido"}
+        if amb.get("pulado") or ("revisao" in amb and no_ambiente(amb["repo"], sha, amb["revisao"])):
+            continue
+        faltam.append({**c, "motivo": "" if "revisao" in amb else f" (não conferido: {amb['motivo']})"})
+    return faltam
+
+
+def estado_dos_outros(atual, faltam):
+    if atual not in (None, ESTADO, ESTADO_SEM_BUILD):
+        return atual
+    return ESTADO_SEM_BUILD if faltam else ESTADO
+
+
+def comando_de_liberacao(a, crm):
+    repassadas = ("SEM_TICKET", "SEM_SERVICO", "SEM_CONFERIR_AMBIENTE", "PREPARAR_PROJETOS", "PREPARAR_CONF")
+    variaveis = {"REPO": crm, **{k: os.environ[k] for k in repassadas if os.environ.get(k)}}
+    partes = ["python3", os.path.abspath(__file__), "--versao", a.versao, "--outros", os.path.abspath(a.outros)]
+    for opcao, ids in (("--trocar", a.trocar), ("--manter", a.manter)):
+        partes += [opcao, *ids] if ids else []
+    return " ".join([f"{k}={shlex.quote(v)}" for k, v in variaveis.items()] + [shlex.quote(p) for p in partes])
+
+
+def aviso_de_liberacao(esperando, comando):
+    linhas = ["", f"Avisar Ariane: {PEDIDO_DE_LIBERACAO} ({len(esperando)} em {ESTADO_SEM_BUILD})"]
+    for chave_do_ticket, titulo, faltam in esperando:
+        linhas.append(f"  {titulo}: {engage.link(chave_do_ticket) if chave_do_ticket else 'ainda não criado'}")
+        linhas += [f"    falta na build: {c['repo']} {c['sha']} {c['assunto']}{c['motivo']}" for c in faltam]
+    return linhas + [f"  Depois da build, passe para {ESTADO} com:", f"    {comando}"]
+
+
+def ja_avisado(chave_do_ticket):
+    avisado = False
+    for atividade in engage.atividades(chave_do_ticket):
+        if atividade.get("kind") == "comentario" and PEDIDO_DE_LIBERACAO in (atividade.get("body") or ""):
+            avisado = True
+        elif atividade.get("kind") == "mudanca_estado" and (atividade.get("meta") or {}).get("para") == ESTADO:
+            avisado = False
+    return avisado
+
+
+def avisar_nos_tickets(esperando):
+    comentados = []
+    for chave_do_ticket, _, faltam in esperando:
+        if ja_avisado(chave_do_ticket):
+            continue
+        linhas = [f"- {c['repo']} `{c['sha']}` {c['assunto']}{c['motivo']}" for c in faltam]
+        engage.comentar(chave_do_ticket, "\n".join([f"@{AVISAR} {PEDIDO_DE_LIBERACAO}.", "", "Ainda fora do ambiente de teste:", *linhas]))
+        comentados.append(chave_do_ticket)
+    if comentados:
+        print(f"Comentário para @{AVISAR}: {' '.join(comentados)}")
+        if not engage.token_do_bot():
+            print("AVISO: sem ENGAGE_TOKEN_BOT o comentário saiu pelo token da Ariane, e o Engage não notifica "
+                  "quem é dona do token; avise por fora", file=sys.stderr)
+
+
 def titulo_outros(secoes):
     nomes = [x["nome"] for x in secoes]
     return "Outros ajustes - " + (nomes[0] if len(nomes) == 1 else ", ".join(nomes[:-1]) + " e " + nomes[-1])
 
 
-def outros(a, mat, gravar, tem_valor=True):
+def outros(a, mat, gravar, ambientes, comando, tem_valor=True):
     """Valida o agrupamento do agente (arquivo --outros) e cria ou atualiza os tickets no WEB."""
     with open(a.outros) as arquivo:
         plano = json.load(arquivo)["tickets"]
@@ -429,7 +546,7 @@ def outros(a, mat, gravar, tem_valor=True):
     existentes = {} if not tem_valor else {i["summary"]: i for i in engage.buscar(
         PROJETO_DOS_OUTROS, f"{CAMPO}: {a.versao} Outros ajustes", campos=(CAMPO,), limite=50)
         if i["summary"].startswith("Outros ajustes")}
-    feitos = []
+    feitos, esperando = [], []
     for t in plano:
         titulo = titulo_outros(t["secoes"])
         linhas = [f"Ajustes da {a.versao} sem ticket próprio na versão. O que testar:", ""]
@@ -444,20 +561,37 @@ def outros(a, mat, gravar, tem_valor=True):
         desc = "\n".join(linhas).rstrip() + "\n"
         ex = existentes.pop(titulo, None)
         n = sum(len(x["itens"]) for x in t["secoes"])
-        print(f"{ex['idReadable'] if ex else 'criar'}: {titulo} ({n} itens)")
+        chave_do_ticket, atual = (ex["idReadable"], campo(ex, "State")) if ex else (None, None)
+        faltam = falta_na_build(t["secoes"], por_sha, ambientes)
+        estado = estado_dos_outros(atual, faltam)
+        de_para = f"{atual} → {estado}" if atual and atual != estado else estado
+        print(f"{chave_do_ticket or 'criar'}: {titulo} ({n} itens) [{de_para}]")
+        for c in faltam:
+            print(f"  falta na build: {c['repo']} {c['sha']} {c['assunto']}{c['motivo']}")
+        espera = estado == ESTADO_SEM_BUILD
         if not gravar:
             print("  " + desc.replace("\n", "\n  ").rstrip())
-            continue
-        if ex:
-            engage.por_descricao(ex["idReadable"], desc)
-            feitos.append(ex["idReadable"])
+        elif ex:
+            engage.por_descricao(chave_do_ticket, desc)
+            if atual != estado and not engage.por_estado(chave_do_ticket, atual, estado):
+                print(f"  {chave_do_ticket}: saiu de {atual} nesse meio-tempo; estado não mexido")
+                espera = False
         else:
-            feitos.append(engage.criar(PROJETO_DOS_OUTROS, titulo, desc, OUTROS_TIPO, OUTROS_PRIORIDADE,
-                                       RESPONSAVEL_OUTROS, {**OUTROS_CAMPOS, CAMPO: a.versao}, estado=ESTADO))
+            chave_do_ticket = engage.criar(PROJETO_DOS_OUTROS, titulo, desc, OUTROS_TIPO, OUTROS_PRIORIDADE,
+                                           RESPONSAVEL_OUTROS, {**OUTROS_CAMPOS, CAMPO: a.versao}, estado=estado)
+        feitos.append(chave_do_ticket)
+        if espera:
+            esperando.append((chave_do_ticket, titulo, faltam))
     for titulo, ex in existentes.items():
         print(f"SOBROU: {ex['idReadable']} ({titulo}) não está mais no agrupamento; trate à mão")
     if gravar:
         print(f"Outros ajustes: {' '.join(feitos)}")
+    try:
+        if gravar:
+            avisar_nos_tickets(esperando)
+    finally:
+        if esperando:
+            print("\n".join(aviso_de_liberacao(esperando, comando)))
 
 
 def carregar_conf():
@@ -478,6 +612,9 @@ def carregar_conf():
             for x in partes[2:]:
                 if x.startswith("ramo="):
                     RAMO_DA_VERSAO[partes[0].lower()] = "origin/" + x[5:]
+            for x in partes[2:]:
+                if x.startswith("build="):
+                    BUILD_DE_TESTE[partes[0].lower()] = "" if x[6:] == "nenhuma" else x[6:]
             proprias = {k: v for k, _, v in (x.partition("=") for x in partes[2:]) if k in ("producao", "tag")}
             if proprias:
                 if not all(proprias.get(k) for k in ("producao", "tag")):
@@ -487,7 +624,7 @@ def carregar_conf():
                 ENTRAM.add(partes[0].lower())
             if "app" in partes[2:]:
                 APP_TAMBEM.add(partes[0].lower())
-            resto = [x for x in partes[2:] if not x.startswith(("ramo=", "producao=", "tag=")) and x != "app"]
+            resto = [x for x in partes[2:] if not x.startswith(("ramo=", "producao=", "tag=", "build=")) and x != "app"]
             conf[partes[0].lower()] = (partes[1], " ".join(resto) or partes[0])
     return conf
 
@@ -495,6 +632,7 @@ def carregar_conf():
 APP_TAMBEM = set()  # slugs cuja imagem também vai na seção App (token "app" no projetos.conf)
 ENTRAM = set()
 TAG_PROPRIA = {}
+BUILD_DE_TESTE = dict(ambiente.BUILDS_DE_TESTE)
 RAMO_DA_VERSAO = {}  # slug -> ramo de onde a versão sai, quando não é o de teste
 
 
@@ -747,7 +885,7 @@ def separar_so_pr(achados, com_commit):
 
 
 def motivos_de_entrada(anterior, versao):
-    return (("commit", "código no ramo de teste, ainda sem tag"), ("citado", "projeto sem clone, citado no ticket"), ("sobra", f"sobra da {anterior}"),
+    return (("commit", "código no ramo de teste, ainda sem tag"), ("citado", "projeto sem clone, citado no ticket"),
             ("hotfix", f"código num hotfix da {anterior}, sem versão no campo"),
             ("campo", f"já com a {versao} no campo, sem código novo"))
 
@@ -907,7 +1045,7 @@ def main():
                 prs.setdefault(atual, prs[antiga])
         for i in por_id:
             onde = (["commit"] if i in commits else []) + (["PR " + ", ".join(f"#{n}" for n in prs[i])] if i in prs else [])
-            if not onde and i in citados.get(s, ()) and s not in clones and campo(por_id[i], "State") == ESTADO:
+            if not onde and i not in sobras and i in citados.get(s, ()) and s not in clones and campo(por_id[i], "State") == ESTADO:
                 onde = ["citado no ticket"]
             if onde and i in chave_antiga:
                 onde.append(f"citado como {chave_antiga[i]}")
@@ -963,8 +1101,8 @@ def main():
             if alvo is origem:
                 tipos.setdefault(i, set()).add(onde[0].split()[0])
     for i, (_, motivo) in sobras.items():
-        origem.setdefault(i, []).append(motivo)
-        tipos.setdefault(i, set()).add("sobra")
+        if i in origem:
+            origem[i].append(motivo)
     publicados = {}
     for s in [crm_slug] + sorted(k for k in clones if conf.get(k, ("",))[0] == "entra" and k != crm_slug):
         faltam = set(pendentes) - set(origem)
@@ -1006,8 +1144,10 @@ def main():
     for i in so_fora:
         if i not in origem and i not in prs_abertos:
             agrupar(fica_fora, FORA_NAO_SOBE, i, ", ".join(s for s in achados if i in achados[s]))
+    for i in set(sobras) - set(origem) - set(so_fora) - set(prs_abertos):
+        agrupar(fica_fora, FORA_SOBRA, i, campo(por_id[i], CAMPO))
     sem_codigo = []
-    for i in set(pendentes) - set(origem) - set(so_fora) - set(prs_abertos):
+    for i in set(pendentes) - set(sobras) - set(origem) - set(so_fora) - set(prs_abertos):
         if i in publicados:
             agrupar(fica_fora, FORA_PUBLICADO, i, publicados[i][0])
         elif campo(por_id[i], CAMPO):
@@ -1019,11 +1159,11 @@ def main():
         motivo = next(texto for tipo, texto in motivos_de_entrada(anterior, a.versao) if tipo in tipos[i])
         agrupar(entradas, motivo, i)
 
+    servicos_slug = [s for s in sorted(achados) if s != crm_slug and conf.get(s, ("",))[0] == "entra"
+                     and s not in sem_servico]
     if a.outros_material or a.outros:
         if a_confirmar or outra_linha:
             erro("resolva o que está A CONFIRMAR antes dos Outros ajustes", 5)
-        servicos_slug = [s for s in sorted(achados) if s != crm_slug and conf.get(s, ("",))[0] == "entra"
-                         and s not in sem_servico]
         mat = material_outros(crm, crm_slug, clones, servicos_slug, a.versao, entram)
         if a.outros_material:
             json.dump(mat, sys.stdout, ensure_ascii=False, indent=1)
@@ -1073,6 +1213,9 @@ def main():
                     + linhas_do_mapa("Fica fora", fica_fora, MOTIVOS_DE_FORA)))
     if sem_codigo:
         print(f"  Em estado de validação, sem versão e sem código achado ({len(sem_codigo)}): {contagem_por_projeto(sem_codigo)}")
+    conferidos = [crm_slug, *servicos_slug]
+    ambientes = dict(zip(conferidos, em_paralelo(lambda s: ler_ambiente(clones.get(s), s), conferidos)))
+    print("\n".join(linhas_do_ambiente(ambientes, entram, chave_antiga)))
     print(f"Entram ({len(entram)}):")
     for i in entram:
         atual = campo(por_id[i], CAMPO)
@@ -1108,7 +1251,7 @@ def main():
         print("  Pergunte a quem acionou e rode de novo com --trocar <IDs> ou --manter <IDs>.")
     if a.plano:
         if a.outros:
-            outros(a, mat, gravar=False, tem_valor=tem_valor)
+            outros(a, mat, False, ambientes, comando_de_liberacao(a, crm), tem_valor)
         print("(plano: nada gravado)")
         return
     if a_confirmar or outra_linha:
@@ -1119,7 +1262,7 @@ def main():
     print(f"Pronto: {a.versao} em {len(entram)} tickets; ticket de versão {pid}")
     print(engage.link(pid))
     if a.outros:
-        outros(a, mat, gravar=True)
+        outros(a, mat, True, ambientes, comando_de_liberacao(a, crm))
 
 
 if __name__ == "__main__":
