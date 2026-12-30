@@ -1,4 +1,4 @@
-import contextlib, datetime, io, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+import contextlib, dataclasses, datetime, io, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "skills" / "revisar-pr-bitbucket" / "scripts"
@@ -220,8 +220,16 @@ class RetrabalhoComBot(Retrabalho):
         self.assertEqual(len(novo), 1)
         self.assertTrue(novo[0].startswith("O PR #7 recebeu pedido de mudança na revisão automática: "
                                            "https://bitbucket.org/empresa/repo/pull-requests/7"))
-        self.assertIn("esteira·agente", novo[0])
+        self.assertRegex(novo[0], r"\n\n_🤖 [^_\n]+_\Z")
         self.assertEqual(self.estado("ETE-1"), "Reprovado")
+
+    def test_segunda_rodada_reconhece_pelo_rodape_e_deixa_um_aviso_so(self):
+        porta = porta_tracker.abrir()
+        ler = porta.comentarios
+        with mock.patch.object(porta, "comentarios", lambda t: [dataclasses.replace(c, meu=False) for c in ler(t)]):
+            self.rodar("ETE")
+            self.rodar("ETE")
+        self.assertEqual(sum("achado: falta validar" in t for t in self.comentarios("ETE-1")), 1)
 
     def test_resolvido_so_comenta(self):
         out = self.rodar("ETE")
