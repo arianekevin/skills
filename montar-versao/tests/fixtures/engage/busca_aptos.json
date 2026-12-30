@@ -2,7 +2,7 @@
  "issues": [
   {
    "id": "6b2599ba15cc2b197a3023fc",
-   "key": "WEB-31149",
+   "key": "NEC-31149",
    "number": 31149,
    "title": "Ticket de exemplo 31149",
    "type": "bug",
@@ -44,7 +44,7 @@
   },
   {
    "id": "6b242ed58287f5885b0b2f77",
-   "key": "WEB-31102",
+   "key": "NEC-31102",
    "number": 31102,
    "title": "Ticket de exemplo 31102",
    "type": "bug",
@@ -97,7 +97,7 @@
   },
   {
    "id": "6b233245d2de693f93968a4b",
-   "key": "WEB-19833",
+   "key": "NEC-19833",
    "number": 19833,
    "title": "Ticket de exemplo 19833",
    "type": "bug",
@@ -153,7 +153,7 @@
   },
   {
    "id": "6b2315d2d2de693f938dc877",
-   "key": "WEB-22851",
+   "key": "NEC-22851",
    "number": 22851,
    "title": "Ticket de exemplo 22851",
    "type": "tarefa",

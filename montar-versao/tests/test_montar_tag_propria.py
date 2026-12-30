@@ -50,8 +50,8 @@ class ServicoComTagPropria(unittest.TestCase):
         self.assertEqual(len(self.git(self.clone, "worktree", "list").splitlines()), 1)
 
     def test_fast_forward_leva_a_alpha_com_bump_e_tag_anotada(self):
-        self.gravar("alpha", "a.txt", "a", "fix(sdr): algo (DEL-2)")
-        self.gravar("alpha", "b.txt", "b", "fix: outra em UTF-8 (DEL-1)")
+        self.gravar("alpha", "a.txt", "a", "fix(sdr): algo (DEL-2, WEB-7)")
+        self.gravar("alpha", "b.txt", "b", "fix: outra em UTF-8 (DEL-1, NEC-7)")
         self.publicar()
         r = self.montar("servico", "v26.4.019")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -62,9 +62,9 @@ class ServicoComTagPropria(unittest.TestCase):
         self.assertEqual(self.git(self.origem, "show", "master:VERSION"), NOVA)
         self.assertEqual(self.git(self.origem, "show", "--format=", "--name-only", "master"), "VERSION")
         self.assertEqual(self.git(self.origem, "log", "-1", "--format=%s", "master"),
-                         f"chore(version): bump pra {NOVA} (v26.4.019: DEL-1, DEL-2)")
+                         f"chore(version): bump pra {NOVA} (v26.4.019: DEL-1, DEL-2, NEC-7)")
         self.assertEqual(self.git(self.origem, "tag", "-l", "--format=%(contents:subject)", NOVA),
-                         f"{NOVA}: v26.4.019: DEL-1, DEL-2")
+                         f"{NOVA}: v26.4.019: DEL-1, DEL-2, NEC-7")
         self.assertEqual(self.git(self.origem, "tag", "-l", "v26*"), "")
         self.sem_sobra_de_worktree()
 

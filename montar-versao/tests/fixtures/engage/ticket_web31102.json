@@ -1,7 +1,7 @@
 {
  "issue": {
   "id": "6b242ed58287f5885b0b2f77",
-  "key": "WEB-31102",
+  "key": "NEC-31102",
   "number": 31102,
   "title": "Ticket de exemplo 31102",
   "description": "Descrição de exemplo 31102.\nPR https://bitbucket.org/gitcolmeia/nectarcrm/pull-requests/31102",
@@ -45,7 +45,7 @@
   "canLogTime": true,
   "project": {
    "id": "6b231391d2de693f938cc66d",
-   "key": "WEB"
+   "key": "NEC"
   },
   "epic": null,
   "fields": [

@@ -43,16 +43,16 @@ class EngageFalso:
         self.teamcity = teamcity_falso.TeamCityFalso()
         self.forcadas = []
         self.criados = 0
-        self.projetos = {k: fixture(f"projeto_{k.lower()}") for k in ("WEB", "PID", "FI", "DEL")}
+        self.projetos = {k: fixture(f"projeto_{k.lower()}") for k in ("NEC", "PID", "FI", "DEL")}
         self.buscas = {"aptos": fixture("busca_aptos")["issues"],
-                       "WEB": fixture("busca_versao_web")["issues"],
+                       "NEC": fixture("busca_versao_web")["issues"],
                        "PID": fixture("busca_versao_pid")["issues"]}
         self.detalhes = {}
         for nome in ("ticket_web31102", "ticket_pid2395", "ticket_web31099"):
             issue = fixture(nome)["issue"]
             self.detalhes[issue["key"]] = issue
-        self.detalhes["WEB-31099"] = self.detalhes["DEL-2594"]
-        self.atividades = {"WEB-31102": fixture("atividades_web31102")}
+        self.detalhes["NEC-31099"] = self.detalhes["DEL-2594"]
+        self.atividades = {"NEC-31102": fixture("atividades_web31102")}
 
     def __enter__(self):
         self._ambiente = mock.patch.dict("os.environ", AMBIENTE)
@@ -106,7 +106,7 @@ class EngageFalso:
         if pedido.full_url.startswith(teamcity_falso.URL):
             return Resposta(self.teamcity.responder(pedido))
         partes = urllib.parse.urlsplit(pedido.full_url)
-        caminho = partes.path.removeprefix("/api/tracker/")
+        caminho = re.sub(r"^(projects|issues)/WEB(?=[-/]|$)", r"\1/NEC", partes.path.removeprefix("/api/tracker/"))
         params = urllib.parse.parse_qs(partes.query)
         corpo = json.loads(pedido.data) if pedido.data else None
         metodo = pedido.get_method()
@@ -116,7 +116,7 @@ class EngageFalso:
             raise erro_http(pedido.full_url, status, dados, cabecalhos)
         segmentos = caminho.split("/")
         if metodo == "GET" and segmentos == ["projects"]:
-            return Resposta({"projects": [{"key": k} for k in self.projetos]})
+            return Resposta({"projects": [{"key": k, "formerKeys": p["project"].get("formerKeys") or []} for k, p in self.projetos.items()]})
         if metodo == "GET" and segmentos[0] == "projects" and len(segmentos) == 2:
             return Resposta(self.projetos[segmentos[1]])
         if metodo == "GET" and segmentos[0] == "projects" and segmentos[2] == "issues":

@@ -1,8 +1,11 @@
 {
  "project": {
   "id": "6b231391d2de693f938cc66d",
-  "key": "WEB",
-  "name": "Nectar WEB",
+  "key": "NEC",
+  "formerKeys": [
+   "WEB"
+  ],
+  "name": "Nectar",
   "description": null,
   "estimateUnit": "horas",
   "timeTracking": false,

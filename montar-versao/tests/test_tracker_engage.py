@@ -26,21 +26,32 @@ def saida_de(funcao, *args, **kwargs):
 class Leitura(unittest.TestCase):
     def test_projeto_fica_em_cache(self):
         with EngageFalso() as falso:
-            engage.projeto("WEB")
-            engage.projeto("WEB")
-            self.assertEqual(falso.caminhos(), ["projects/WEB"])
+            engage.projeto("NEC")
+            engage.projeto("NEC")
+            self.assertEqual(falso.caminhos(), ["projects/NEC"])
+
+    def test_chave_antiga_do_projeto_vira_a_atual_com_o_mesmo_numero(self):
+        with EngageFalso() as falso:
+            self.assertEqual([engage.chave_atual(c) for c in ("WEB-31102", "NEC-31102", "DEL-1", "IN-7", "WEB")],
+                             ["NEC-31102", "NEC-31102", "DEL-1", "IN-7", "NEC"])
+            self.assertEqual(falso.caminhos(), ["projects"])
+
+    def test_chave_antiga_reaproveitada_por_outro_projeto_nao_e_trocada(self):
+        with EngageFalso() as falso:
+            falso.projetos["WEB"] = {"project": {"key": "WEB"}}
+            self.assertEqual(engage.chave_atual("WEB-1"), "WEB-1")
 
     def test_valores_do_campo_versao_por_projeto(self):
         with EngageFalso():
-            self.assertIn("v26.4.016", engage.valores("WEB"))
+            self.assertIn("v26.4.016", engage.valores("NEC"))
             self.assertIn("v26.4.016", engage.valores("PID"))
             self.assertEqual(engage.valores("FI"), [])
             self.assertIsNone(engage.campo_do_projeto("FI", "Versão"))
 
     def test_busca_devolve_o_formato_antigo(self):
         with EngageFalso() as falso:
-            aptos = engage.buscar("WEB", "estado: {Apto para teste}, {Aprovado}")
-            self.assertEqual([i["idReadable"] for i in aptos], ["WEB-31149", "WEB-31102", "WEB-19833", "WEB-22851"])
+            aptos = engage.buscar("NEC", "estado: {Apto para teste}, {Aprovado}")
+            self.assertEqual([i["idReadable"] for i in aptos], ["NEC-31149", "NEC-31102", "NEC-19833", "NEC-22851"])
             web31102 = aptos[1]
             self.assertEqual(web31102["customFields"][0], {"name": "State", "value": {"name": "Aprovado"}})
             self.assertEqual(web31102["customFields"][1], {"name": "Versão", "value": {"name": "v26.4.016"}})
@@ -49,13 +60,13 @@ class Leitura(unittest.TestCase):
 
     def test_busca_pagina_ate_o_total(self):
         with EngageFalso() as falso, mock.patch.object(engage, "LIMITE_POR_PAGINA", 3):
-            aptos = engage.buscar("WEB", "estado: {Apto para teste}, {Aprovado}")
+            aptos = engage.buscar("NEC", "estado: {Apto para teste}, {Aprovado}")
             self.assertEqual(len(aptos), 4)
             self.assertEqual([c[2]["pagina"] for c in falso.chamadas if c[1].endswith("/issues")], [["1"], ["2"]])
 
     def test_busca_respeita_o_limite_pedido(self):
         with EngageFalso():
-            self.assertEqual(len(engage.buscar("WEB", "estado: {Aprovado}", limite=2)), 2)
+            self.assertEqual(len(engage.buscar("NEC", "estado: {Aprovado}", limite=2)), 2)
 
     def test_erro_do_engage_sai_com_4_e_a_mensagem(self):
         with EngageFalso():
@@ -65,23 +76,23 @@ class Leitura(unittest.TestCase):
 
     def test_ticket_movido_vem_pela_chave_atual(self):
         with EngageFalso():
-            self.assertEqual(engage.ticket("WEB-31099")["idReadable"], "DEL-2594")
+            self.assertEqual(engage.ticket("NEC-31099")["idReadable"], "DEL-2594")
 
     def test_achar_devolve_none_para_chave_que_nao_existe(self):
         with EngageFalso():
-            self.assertIsNone(engage.achar("WEB-404404"))
-            self.assertEqual(engage.achar("WEB-31099")["idReadable"], "DEL-2594")
+            self.assertIsNone(engage.achar("NEC-404404"))
+            self.assertEqual(engage.achar("NEC-31099")["idReadable"], "DEL-2594")
 
     def test_achar_com_outro_erro_sai_com_4(self):
         with EngageFalso() as falso:
             falso.forcadas = [(500, {"message": "falhou"}, None)]
-            codigo, mensagem = saida_de(engage.achar, "WEB-31102")
+            codigo, mensagem = saida_de(engage.achar, "NEC-31102")
         self.assertEqual(codigo, 4)
         self.assertIn("falhou", mensagem)
 
     def test_ticket_com_comentarios(self):
         with EngageFalso():
-            t = engage.ticket("WEB-31102", comentarios=True)
+            t = engage.ticket("NEC-31102", comentarios=True)
         self.assertEqual(t["summary"], "Ticket de exemplo 31102")
         self.assertIn("bitbucket.org/gitcolmeia/sparknectarbi", t["comments"][0]["text"])
         self.assertEqual(len(t["comments"]), 2)
@@ -90,13 +101,13 @@ class Leitura(unittest.TestCase):
     def test_429_espera_o_retry_after_e_tenta_de_novo(self):
         with EngageFalso() as falso:
             falso.forcadas = [(429, {"message": "devagar"}, {"Retry-After": "2"})]
-            self.assertIn("v26.4.016", engage.valores("WEB"))
+            self.assertIn("v26.4.016", engage.valores("NEC"))
             falso.dormir.assert_called_once_with(2)
 
     def test_429_insistente_desiste_com_4(self):
         with EngageFalso() as falso:
             falso.forcadas = [(429, {"message": "devagar"}, {"Retry-After": "1"})] * 4
-            codigo, _ = saida_de(engage.projeto, "WEB")
+            codigo, _ = saida_de(engage.projeto, "NEC")
             self.assertEqual(codigo, 4)
             self.assertEqual(falso.dormir.call_count, 3)
 
@@ -121,9 +132,9 @@ class Escrita(unittest.TestCase):
     def test_criar_valor_sem_admin_levanta_e_nao_grava(self):
         with EngageFalso(sem_admin=True) as falso:
             with self.assertRaises(engage.PrecisaSerAdmin) as contexto:
-                engage.criar_valor("WEB", "v26.4.017")
-            self.assertEqual(contexto.exception.projeto, "WEB")
-            self.assertNotIn("v26.4.017", engage.valores("WEB"))
+                engage.criar_valor("NEC", "v26.4.017")
+            self.assertEqual(contexto.exception.projeto, "NEC")
+            self.assertNotIn("v26.4.017", engage.valores("NEC"))
 
     def test_criar_valor_com_admin(self):
         with EngageFalso() as falso:
@@ -134,14 +145,14 @@ class Escrita(unittest.TestCase):
 
     def test_criar_valor_que_ja_existe_nao_posta(self):
         with EngageFalso() as falso:
-            self.assertFalse(engage.criar_valor("WEB", "v26.4.016"))
+            self.assertFalse(engage.criar_valor("NEC", "v26.4.016"))
             self.assertEqual(falso.escritas(), [])
 
     def test_valor_que_outro_projeto_ja_criou_no_campo_compartilhado_segue(self):
         with EngageFalso() as falso:
-            falso.compartilhar_valores("WEB", "PID")
+            falso.compartilhar_valores("NEC", "PID")
             self.assertNotIn("v26.4.017", engage.valores("PID"))
-            self.assertTrue(engage.criar_valor("WEB", "v26.4.017"))
+            self.assertTrue(engage.criar_valor("NEC", "v26.4.017"))
             self.assertFalse(engage.criar_valor("PID", "v26.4.017"))
             self.assertIn("v26.4.017", engage.valores("PID"))
 
@@ -155,7 +166,7 @@ class Escrita(unittest.TestCase):
 
     def test_por_campo_usa_os_ids_do_projeto_real(self):
         with EngageFalso() as falso:
-            self.assertTrue(engage.por_campo("WEB-31099", "Versão", "v26.4.016"))
+            self.assertTrue(engage.por_campo("NEC-31099", "Versão", "v26.4.016"))
             metodo, caminho, _, corpo = falso.escritas()[0]
             self.assertEqual((metodo, caminho), ("PATCH", "issues/DEL-2594"))
             opcao = next(o["id"] for f in falso.projetos["DEL"]["project"]["fields"] if f["id"] == ID_VERSAO_DEL
@@ -164,14 +175,14 @@ class Escrita(unittest.TestCase):
 
     def test_por_campo_e_idempotente(self):
         with EngageFalso() as falso:
-            self.assertFalse(engage.por_campo("WEB-31102", "Versão", "v26.4.016"))
-            self.assertTrue(engage.por_campo("WEB-31102", "Versão", "v26.4.015"))
-            self.assertFalse(engage.por_campo("WEB-31102", "Versão", "v26.4.015"))
-            self.assertEqual([c[1] for c in falso.escritas()], ["issues/WEB-31102"])
+            self.assertFalse(engage.por_campo("NEC-31102", "Versão", "v26.4.016"))
+            self.assertTrue(engage.por_campo("NEC-31102", "Versão", "v26.4.015"))
+            self.assertFalse(engage.por_campo("NEC-31102", "Versão", "v26.4.015"))
+            self.assertEqual([c[1] for c in falso.escritas()], ["issues/NEC-31102"])
 
     def test_por_campo_com_valor_que_o_projeto_nao_tem_sai_com_4(self):
         with EngageFalso() as falso:
-            codigo, mensagem = saida_de(engage.por_campo, "WEB-31102", "Versão", "v26.4.099")
+            codigo, mensagem = saida_de(engage.por_campo, "NEC-31102", "Versão", "v26.4.099")
             self.assertEqual(codigo, 4)
             self.assertIn("v26.4.099", mensagem)
             self.assertEqual(falso.escritas(), [])

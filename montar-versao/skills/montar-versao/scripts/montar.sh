@@ -112,7 +112,7 @@ montar_tag_propria() {
   n=${ultima##*.}
   nova=$(printf '%s.%0*d' "${ultima%.*}" "${#n}" $((10#$n + 1)))
   tickets=$(git log --format=%B "${faixa[@]}" | { grep -oE '\b[A-Z]{2,5}-[0-9]+\b' || true; } \
-    | { grep -vE '^(UTF|SHA|ISO)-' || true; } | sort -uV | paste -sd, - | sed 's/,/, /g')
+    | { grep -vE '^(UTF|SHA|ISO)-' || true; } | sed 's/^WEB-/NEC-/' | sort -uV | paste -sd, - | sed 's/,/, /g')
   resumo="$versao${tickets:+: $tickets}"
   echo "Tag:              $nova ($resumo)"
   echo "Desde $ultima:    $(git rev-list --count --no-merges "${faixa[@]}") commits"

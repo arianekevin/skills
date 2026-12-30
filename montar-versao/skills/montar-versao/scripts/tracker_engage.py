@@ -108,10 +108,24 @@ def link(chave):
     return f"{URL_PADRAO}/admin/tracker/issues?issue={chave}"
 
 
-def projetos():
+def _lista_de_projetos():
     if LISTA_DE_PROJETOS not in _projetos:
-        _projetos[LISTA_DE_PROJETOS] = [p["key"] for p in pedir("projects").get("projects") or []]
+        _projetos[LISTA_DE_PROJETOS] = pedir("projects").get("projects") or []
     return _projetos[LISTA_DE_PROJETOS]
+
+
+def projetos():
+    return [p["key"] for p in _lista_de_projetos()]
+
+
+def projetos_renomeados():
+    atuais = projetos()
+    return {antiga: p["key"] for p in _lista_de_projetos() for antiga in p.get("formerKeys") or [] if antiga not in atuais}
+
+
+def chave_atual(chave):
+    projeto_da_chave, separador, numero = chave.partition("-")
+    return projetos_renomeados().get(projeto_da_chave, projeto_da_chave) + separador + numero
 
 
 def projeto(chave_do_projeto):

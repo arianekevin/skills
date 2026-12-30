@@ -3,7 +3,7 @@
 
   preparar.py --versao vYY.T.NNN [--plano] [--montagem]
 
-1. Cria o valor <versão> no campo "Versão" do WEB e do PID (cada projeto tem o seu).
+1. Cria o valor <versão> no campo "Versão" do NEC e do PID (cada projeto tem o seu).
 2. Acha os tickets em qualquer estado não encerrado (inclusive Reprovado) que têm commit na
    alpha ainda fora da última versão, no nectarcrm ou num serviço que
    sobe junto (sparknectarbi, automation-flow). Põe a versão no campo "Versão" deles.
@@ -63,7 +63,7 @@ CAMPO = "Versão"
 PID_TIPO, PID_PRIORIDADE, PID_CAMPOS = "tarefa", "critica", {"Projeto": "Release e CI/CD"}
 RESPONSAVEL = os.environ.get("PREPARAR_RESPONSAVEL", "Hugo_Freitas")
 BOT = os.environ.get("PREPARAR_BOT", "Claude Bot")
-PROJETO_DO_BOT = "WEB"
+PROJETO_DO_BOT = "NEC"
 TAGS_FORA_DO_BOT = {"Backlog", "Aguardando produto"}
 RE_VERSAO = re.compile(r"^v\d{2}\.[1-4]\.\d{3}$")
 RE_BACKEND = re.compile(r"^v\d{2}\.[1-4]\.\d{3}(\.\d+)?$")  # o que a troca automática pode sobrescrever
@@ -519,7 +519,7 @@ def ramo_da_versao(repo, slug):
 
 # ---------- Engage ----------
 
-PROJETO_DOS_VALORES = "WEB"
+PROJETO_DOS_VALORES = "NEC"
 
 
 def valor_existe(versao, projeto=PROJETO_DOS_VALORES):
@@ -536,14 +536,14 @@ def ordenar(chaves):
 
 def projetos_da_versao():
     pedidos = os.environ.get("PREPARAR_PROJETOS", "").replace(",", " ").split()
-    return pedidos or [k for k in engage.projetos() if k != PROJETO_DA_VERSAO and engage.campo_do_projeto(k, CAMPO)]
+    return [engage.chave_atual(k) for k in pedidos] or [k for k in engage.projetos() if k != PROJETO_DA_VERSAO and engage.campo_do_projeto(k, CAMPO)]
 
 
 def chaves_citadas(texto):
-    conhecidos = {*engage.projetos(), *PROJETOS_FORA_DO_ENGAGE}
+    conhecidos = {*engage.projetos(), *engage.projetos_renomeados(), *PROJETOS_FORA_DO_ENGAGE}
     citadas = {i for i in re.findall(r"\b[A-Z][A-Z0-9]*-\d+\b", texto.upper()) if projeto_de(i) in conhecidos}
     outras = {i for i in re.findall(r"\b[A-Z]{2,5}-\d+\b", texto) if projeto_de(i) not in PREFIXOS_QUE_NAO_SAO_TICKET}
-    return citadas | outras
+    return {engage.chave_atual(i) for i in citadas | outras}
 
 
 def chaves_mexidas(assunto, corpo):
@@ -801,7 +801,7 @@ def sobras_da_anterior(anterior):
 
 
 def separar_a_pedido(entram):
-    pedidos = set(os.environ.get("SEM_TICKET", "").split())
+    pedidos = {engage.chave_atual(i) for i in os.environ.get("SEM_TICKET", "").split()}
     return [i for i in entram if i not in pedidos], [i for i in entram if i in pedidos]
 
 
@@ -906,6 +906,7 @@ def main():
         print(f"{nome_do_dia(data)}\t{data:%d/%m}")
         return
 
+    trocar, manter = ({engage.chave_atual(i) for i in ids} for ids in (a.trocar, a.manter))
     crm = os.environ.get("REPO") or git(".", "rev-parse", "--show-toplevel").strip()
     crm_slug = slug(crm).split("/")[1]
     conf = carregar_conf()
@@ -1060,9 +1061,9 @@ def main():
     # Versão de outra linha (Vue, hotfix do Vue...) no campo: trocar apaga a dela; só com confirmação.
     outra_linha = [i for i in entram if campo(por_id[i], CAMPO) and campo(por_id[i], CAMPO) != a.versao
                    and not RE_BACKEND.match(campo(por_id[i], CAMPO)) and not RE_VUE.match(campo(por_id[i], CAMPO))
-                   and i not in a.trocar and i not in sobras]
+                   and i not in trocar and i not in sobras]
     # Confirmado que fica na outra linha: sai desta versão sem mexer no campo.
-    mantidos = [i for i in outra_linha if i in a.manter]
+    mantidos = [i for i in outra_linha if i in manter]
     entram = [i for i in entram if i not in mantidos]
     outra_linha = [i for i in outra_linha if i not in mantidos]
     entram, a_pedido = separar_a_pedido(entram)

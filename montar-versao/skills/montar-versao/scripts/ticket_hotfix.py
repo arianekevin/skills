@@ -32,7 +32,7 @@ def montar(desc_atual, ambiente, imagem, tag, tickets):
     if ins:
         saida += ["--- Insider ---"] + ins
     if todos:
-        saida += [f"Tickets no hotfix: {', '.join(sorted(todos))}"]
+        saida += [f"Tickets no hotfix: {', '.join(sorted({engage.chave_atual(i) for i in todos}))}"]
     return "\n".join(saida).strip()
 
 

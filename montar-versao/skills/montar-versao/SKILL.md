@@ -1,7 +1,7 @@
 ---
 name: montar-versao
 model: opus
-description: Prepara e monta versão do nectarcrm (insider toda segunda e quarta; app só na segunda) — começa sempre vendo se a próxima versão já está no Engage (então tagueia com esse número) ou não (então prepara); o preparo da próxima versão de bugfix (bump do pom na alpha, versão no campo Versão do Engage e nos tickets com commit na alpha, e ticket de versão para o Hugo), a versão principal (tag na alpha, vYY.T.NNN) ou hotfix (vYY.T.NNN.H), que parte da versão ou hotfix mais recente e leva só os commits escolhidos, não a alpha inteira. Dá push na tag (e na branch do hotfix; na principal, também no bump na alpha). Use quando pedirem "monta a versão pra insider", "prepara a próxima bugfix", "prepara a próxima versão", "abre a versão da semana", "monta a versão", "fecha a versão", "gera a tag", "monta um hotfix", "hotfix com o WEB-1234", "leva esse fix pra produção sem a alpha".
+description: Prepara e monta versão do nectarcrm (insider toda segunda e quarta; app só na segunda) — começa sempre vendo se a próxima versão já está no Engage (então tagueia com esse número) ou não (então prepara); o preparo da próxima versão de bugfix (bump do pom na alpha, versão no campo Versão do Engage e nos tickets com commit na alpha, e ticket de versão para o Hugo), a versão principal (tag na alpha, vYY.T.NNN) ou hotfix (vYY.T.NNN.H), que parte da versão ou hotfix mais recente e leva só os commits escolhidos, não a alpha inteira. Dá push na tag (e na branch do hotfix; na principal, também no bump na alpha). Use quando pedirem "monta a versão pra insider", "prepara a próxima bugfix", "prepara a próxima versão", "abre a versão da semana", "monta a versão", "fecha a versão", "gera a tag", "monta um hotfix", "hotfix com o NEC-1234", "leva esse fix pra produção sem a alpha".
 ---
 
 # Preparar e montar versão, e hotfix (nectarcrm)
@@ -35,7 +35,7 @@ Quem decide o modo é o estado, não a frase. Para versão principal (não hotfi
 sempre por `montar.sh montar --plano`:
 
 1. Acha a última principal `vYY.T.NNN` na alpha (as tags de hotfix ficam fora dela).
-2. Procura no campo Versão do WEB, no Engage, um valor `vYY.T.NNN` mais novo que essa tag (os
+2. Procura no campo Versão do NEC, no Engage, um valor `vYY.T.NNN` mais novo que essa tag (os
    `vue…` não contam).
    - **Existe** → a versão já foi preparada: `principal`, com **esse** número.
    - **Não existe** → `preparar` a próxima.
@@ -103,7 +103,7 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
 3. `montar.sh preparar` faz, nesta ordem:
    - commit `chore: bump versao para <versão>` no pom, sobre a ponta da alpha, e push
      (só fast-forward);
-   - cria o valor `<versão>` no campo Versão do WEB, do PID e de cada projeto com ticket que
+   - cria o valor `<versão>` no campo Versão do NEC, do PID e de cada projeto com ticket que
      entra (projetos podem dividir as opções; valor que já existe segue). Criar valor exige
      admin do projeto: sem admin, o script sai com 5 dizendo em quais projetos falta e não
      grava nenhum ticket. Peça a um admin do projeto que crie o valor e rode de novo;
@@ -154,14 +154,14 @@ Conta como trabalho a chave:
 - no escopo de um commit listado no corpo de um squash: `- fix(DEL-2653): texto`;
 - sozinha num parágrafo do corpo (`DEL-2257 DEL-2258`).
 
-Menção no meio do texto ("a regra veio do WEB-31302") não conta, nem linha quebrada que por acaso
+Menção no meio do texto ("a regra veio do NEC-31302") não conta, nem linha quebrada que por acaso
 começa pela chave. Ticket só citado fica fora, com o campo intocado, e o mapa mostra "só citado", o
-repo e o commit. Confira essa linha: entrega escrita só como "Resolve também o WEB-1" cai nela.
+repo e o commit. Confira essa linha: entrega escrita só como "Resolve também o NEC-1" cai nela.
 
 A sobra com commit novo troca a versão anterior pela nova sem A CONFIRMAR, mesmo a da linha
 `vue…`. O plano mostra o commit e "sobra da … (estado)".
 
-**Novo sem dono vai para o Claude Bot.** Ticket do WEB que entra na versão em estado Novo, sem
+**Novo sem dono vai para o Claude Bot.** Ticket do NEC que entra na versão em estado Novo, sem
 responsável, que não é Task e não tem as tags "Backlog" nem "Aguardando produto", recebe o
 Claude Bot como responsável no mesmo passo da troca de versão. Sem isso o agente de bugfix
 nunca o pega: a fila de novos dele só aceita ticket sem Versão. O Novo que fica na versão anterior
@@ -171,8 +171,8 @@ os IDs ("Vão para o Claude Bot").
 Ticket PID nunca troca de versão: cada versão tem o seu, criado para ela, mesmo aberto.
 
 **Quais tickets entram.** Tudo que está no ramo de teste na hora, com o merge feito e ainda sem
-tag, de todo projeto do Engage que tem o campo Versão, menos o PID (hoje WEB, CX e DEL; o script
-descobre a lista no Engage, e `PREPARAR_PROJETOS="WEB CX"` a substitui). Vale qualquer estado não
+tag, de todo projeto do Engage que tem o campo Versão, menos o PID (hoje NEC, CX e DEL; o script
+descobre a lista no Engage, e `PREPARAR_PROJETOS="NEC CX"` a substitui). Vale qualquer estado não
 encerrado, inclusive Reprovado e Commit feito, com commit no ramo de teste que a última versão do
 projeto não tem. Encerrado (Finalizado, Cancelado, Duplicado ou Done) não entra.
 **Ticket que só tem PR aberto não entra**, nem no preparo nem na montagem: não ganha a versão nem
@@ -208,7 +208,7 @@ se vê o que está ou não subindo. Ficam fora:
 Quem já tem a versão no campo sem código novo (ex.: sobra já trocada) aparece
 entre os que entram, com esse motivo. No fim saem, só em número por projeto, os que estão em
 estado de validação sem versão nem código achado. Commit
-antigo que cita a chave de antes da mudança de projeto não é ligado ao ticket nessa conta.
+antigo que cita a chave de antes da mudança de projeto (DEL-2594, que era NEC-31099) não é ligado ao ticket nessa conta.
 
 **Ambiente de teste.** Logo abaixo do mapa sai, por repo da versão, a revisão que está no ambiente
 (a da última build de deploy com sucesso do ramo de teste no TeamCity), quantos commits do ramo
@@ -217,9 +217,14 @@ estado nem campo desses tickets. `NÃO CONFERIDO` diz o motivo: TeamCity não re
 build de deploy para teste (nectar-auth, mailcenter, leads-polling). `SEM_CONFERIR_AMBIENTE="slug ..."`
 pula a conferência desses repos, e `=1` a de todos: só com o ok de quem acionou.
 
-**Ticket que mudou de projeto.** O commit pode citar a chave antiga (WEB-31099 virou
+**WEB virou NEC.** O projeto trocou de chave no Engage, com os mesmos números: WEB-31102 e NEC-31102
+são o mesmo ticket. Os commits antigos dizem WEB-, e o script lê os dois como NEC-, pela lista de
+chaves antigas que o Engage devolve. Mapa, plano e tickets saem sempre com NEC-. `TROCAR`, `MANTER`,
+`SEM_TICKET` e `PREPARAR_PROJETOS` aceitam as duas formas.
+
+**Ticket que mudou de projeto.** O commit pode citar a chave antiga (NEC-31099 virou
 DEL-2594). O Engage acha o ticket pela chave antiga, e o plano mostra a chave atual com
-"citado como WEB-31099". Ele entra como os outros (qualquer estado não encerrado),
+"citado como NEC-31099". Ele entra como os outros (qualquer estado não encerrado),
 e o valor da versão é criado também no projeto novo. Projeto novo sem o campo Versão, ou
 o PID: fica fora e sai no mapa.
 
@@ -365,9 +370,10 @@ O talk é serviço como os outros: tag do CRM (ex.: `v26.4.015`), sem bump. Dife
 
 ## Hotfix
 
-1. **Resolver o que vai.** O pedido costuma vir em ticket (WEB-, IN-, LAT-, DEL-), PR
+1. **Resolver o que vai.** O pedido costuma vir em ticket (NEC-, IN-, LAT-, DEL-), PR
    ou SHA. Ticket → `git log origin/alpha --format='%h %cs %s' -i --grep='<ticket>'`
-   (pegue todos os commits do ticket, não só o último). PR → os commits dele na alpha.
+   (pegue todos os commits do ticket, não só o último). Ticket NEC: procure as duas chaves, com
+   `-E --grep='(NEC|WEB)-1234([^0-9]|$)'`. PR → os commits dele na alpha.
    **Correções feitas no PR depois de aberto também vão** — de revisor, corretor
    automático ou outro autor —, e elas podem não citar o ticket na mensagem. Confira no
    Bitbucket os commits e o `merge_commit` de cada PR mergeado: squash junta tudo num
