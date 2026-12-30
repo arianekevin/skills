@@ -48,7 +48,10 @@ FORA_SO_PR = "pendente, só PR aberto"
 FORA_PUBLICADO = "código já publicado, validação pendente"
 FORA_HOTFIX = "código já saiu em hotfix, sem commit novo"
 FORA_SOBRA = "fica na versão anterior, sem commit novo"
-FORA_ENCERRADO = "citado no código, mas encerrado"
+FORA_ENCERRADO = "com código, mas encerrado"
+FORA_SO_CITADO = "só citado"
+FORA_APROVADO = "aprovado, fica na versão que já tem"
+FORA_ANTIGA = "versão de mais de duas atrás, não troca nem com commit novo"
 FORA_SEM_CAMPO = "projeto sem o campo Versão"
 FORA_NAO_ACHADO = "ticket não encontrado no Engage"
 FORA_PID = "ticket PID não troca de versão"
@@ -57,8 +60,9 @@ FORA_NAO_SOBE = "só em projeto que não sobe na versão"
 FORA_OUTRA_LINHA = "fica na versão de outra linha"
 FORA_A_PEDIDO = "fora a pedido (SEM_TICKET)"
 FORA_SEM_CODIGO = "com outra versão no campo, sem código achado"
-MOTIVOS_DE_FORA = (FORA_SO_PR, FORA_HOTFIX, FORA_SOBRA, FORA_PUBLICADO, FORA_SEM_CODIGO, FORA_ENCERRADO, FORA_SEM_CAMPO, FORA_NAO_ACHADO, FORA_PID,
+MOTIVOS_DE_FORA = (FORA_SO_PR, FORA_HOTFIX, FORA_SOBRA, FORA_PUBLICADO, FORA_SEM_CODIGO, FORA_SO_CITADO, FORA_ANTIGA, FORA_APROVADO, FORA_ENCERRADO, FORA_SEM_CAMPO, FORA_NAO_ACHADO, FORA_PID,
                    FORA_DO_PEDIDO, FORA_NAO_SOBE, FORA_OUTRA_LINHA, FORA_A_PEDIDO)
+ESTADO_APROVADO = "Aprovado"
 ESTADOS_ENCERRADOS = ("Finalizado", "Cancelado", "Duplicado", "Done")
 CAMPO = "Versão"
 PID_TIPO, PID_PRIORIDADE, PID_CAMPOS = "tarefa", "critica", {"Projeto": "Release e CI/CD"}
@@ -78,6 +82,14 @@ OUTROS_CAMPOS = {"Projeto": OUTROS_PROJETO, "Aplicação": OUTROS_APLICACAO, "Am
 RE_VERSAO = re.compile(r"^v\d{2}\.[1-4]\.\d{3}$")
 RE_BACKEND = re.compile(r"^v\d{2}\.[1-4]\.\d{3}(\.\d+)?$")  # o que a troca automática pode sobrescrever
 RE_SOLTA = re.compile(r"^v\d{2}\.[1-4]\.\d{1,3}(\.\d+)?$")
+CHAVE = r"[A-Z][A-Z0-9]*-\d+"
+CHAVES = rf"{CHAVE}(?:(?:\s*[,/;+&]\s*|\s+e\s+|\s+and\s+|\s+){CHAVE})*"
+MARCADOR = r"\s*(?:[-*•+]|\d+[.)])\s+"
+RE_ITEM = re.compile(rf"(?:{MARCADOR}|\s*)[*_`\[(]*({CHAVES})[*_`\])]*(?:\s*\([^)]*\))?\s*:", re.I)
+RE_ITEM_DE_SQUASH = re.compile(rf"{MARCADOR}\w+\s*\(({CHAVES})\)!?:", re.I)
+RE_SO_CHAVES = re.compile(rf"(?:{MARCADOR}|\s*)({CHAVES})\s*$", re.I)
+RE_MERGE_DE_PR = re.compile(r"Merged in .+ \(pull request #\d+\)|Merge pull request #\d+")
+VERSOES_ATRAS = 2
 
 
 def normalizar(tag):
@@ -345,24 +357,26 @@ def publicados_em_hotfix(repo, base, versao, fim):
 
 
 def ids_em_commits(repo, ramo, base, producao=(), em_hotfix=None):
-    """IDs citados nos commits do ramo de teste que a última versão ainda não tem."""
+    """IDs mexidos nos commits do ramo de teste que a última versão ainda não tem, e os só citados neles."""
     ramos = git(repo, "branch", "-r", "--format=%(refname:short)").split()
     if base:
         excluir = f"refs/tags/{tag_real(repo, base)}"
     else:
         excluir = next((r for r in ("origin/master", "origin/main") if r in ramos and r != ramo), None)
-    log = git(repo, "log", f"{excluir}..{ramo}" if excluir else ramo, *producao, "--since=90 days ago", "--format=%x1e%H%x1f%B")
-    novos, de_hotfix = [], {}
+    log = git(repo, "log", f"{excluir}..{ramo}" if excluir else ramo, *producao, "--since=90 days ago", "--format=%x1e%H%x1f%h%x1f%s%x1f%b")
+    ids, de_hotfix, citados = set(), {}, {}
     for bloco in log.split("\x1e")[1:]:
-        sha, corpo = bloco.split("\x1f")
+        sha, curto, assunto, corpo = bloco.split("\x1f")
+        mexidas = chaves_mexidas(assunto, corpo)
         tag = (em_hotfix or {}).get(sha)
-        if not tag:
-            novos.append(corpo)
+        if tag:
+            for i in mexidas:
+                de_hotfix[i] = max(tag, de_hotfix.get(i, tag), key=chave)
             continue
-        for i in chaves_citadas(corpo):
-            de_hotfix[i] = max(tag, de_hotfix.get(i, tag), key=chave)
-    ids = chaves_citadas("\n".join(novos))
-    return ids, {i: tag for i, tag in de_hotfix.items() if i not in ids}
+        ids |= mexidas
+        for i in chaves_citadas(f"{assunto}\n{corpo}") - mexidas:
+            citados.setdefault(i, []).append(curto)
+    return ids, {i: tag for i, tag in de_hotfix.items() if i not in ids}, citados
 
 
 def ids_em_prs(repo_slug):
@@ -384,29 +398,29 @@ def publicado_em(repo, chaves, antes_de):
     while tags and faltam:
         tag = tags.pop()
         anteriores = [f"refs/tags/{mapa[t]}" for t in tags]
-        log = git(repo, "log", f"refs/tags/{mapa[tag]}", "--since=400 days ago", "--format=%B", "--not", *anteriores)
-        nesta = faltam & set(re.findall(r"\b[A-Z][A-Z0-9]+-\d+\b", log.upper()))
+        log = git(repo, "log", f"refs/tags/{mapa[tag]}", "--since=400 days ago", "--format=%x1e%s%x1f%b", "--not", *anteriores)
+        nesta = faltam & {i for bloco in log.split("\x1e")[1:] for i in chaves_mexidas(*bloco.split("\x1f"))}
         achadas.update(dict.fromkeys(nesta, tag))
         faltam -= nesta
     return achadas
 
 
 def publicado_em_tag_propria(repo, slug, chaves):
-    log = git(repo, "log", f"--tags={TAG_PROPRIA[slug]['tag']}*", "--since=400 days ago", "--format=%x1e%H%x1f%B")
+    log = git(repo, "log", f"--tags={TAG_PROPRIA[slug]['tag']}*", "--since=400 days ago", "--format=%x1e%H%x1f%s%x1f%b")
     por_commit = {}
     for bloco in log.split("\x1e")[1:]:
-        sha, corpo = bloco.split("\x1f")
-        citadas = set(chaves) & set(re.findall(r"\b[A-Z][A-Z0-9]+-\d+\b", corpo.upper()))
-        if citadas:
-            por_commit[sha] = citadas
+        sha, assunto, corpo = bloco.split("\x1f")
+        mexidas = set(chaves) & chaves_mexidas(assunto, corpo)
+        if mexidas:
+            por_commit[sha] = mexidas
     if not por_commit:
         return {}
     nomes = git(repo, "name-rev", f"--refs=refs/tags/{TAG_PROPRIA[slug]['tag']}*", "--name-only", *por_commit).split("\n")
     ordem = {tag: n for n, tag in enumerate(tags_proprias(repo, slug))}
     achadas = {}
-    for citadas, nome in zip(por_commit.values(), nomes):
+    for mexidas, nome in zip(por_commit.values(), nomes):
         tag = re.split(r"[~^]", nome.removeprefix("tags/"))[0]
-        for i in citadas:
+        for i in mexidas:
             if tag in ordem and ordem[tag] >= ordem.get(achadas.get(i), -1):
                 achadas[i] = tag
     return achadas
@@ -447,9 +461,7 @@ def material_outros(crm, crm_slug, clones, servicos, versao, entram):
             base = base_no_ramo(repo, ramo_da_versao(repo, s), versao)
         em_hotfix = publicados_em_hotfix(repo, base, versao, fim)
         for c in commits_da_versao(repo, base, fim, *ramos_de_producao(s), em_hotfix=em_hotfix):
-            # Outros ajustes = o que entrou sem tracking: commit que cita qualquer ticket
-            # (WEB, IN, LAT, DEL, PRD...) é testado pelo dele, esteja ou não nesta versão.
-            if re.search(r"\b[A-Z][A-Z0-9]+-\d+\b", f"{c['assunto']} {c['corpo']}"):
+            if chaves_mexidas(c["assunto"], c["corpo"]):
                 continue
             mat.append({"repo": s, "sha": c["sha"], "assunto": c["assunto"], "arquivos": c["arquivos"][:20]})
     return mat
@@ -463,7 +475,7 @@ def conferencia_pulada(slug):
 def commits_fora_do_ambiente(repo, revisao, *refs):
     log = git(repo, "log", "--no-merges", "--format=%x1e%s%x1f%b", *refs, "--not", revisao)
     commits = [bloco.partition("\x1f") for bloco in log.split("\x1e")[1:]]
-    return [f"{assunto} {corpo}" for assunto, _, corpo in commits if not assunto.startswith(ASSUNTOS_DE_BUMP)]
+    return [chaves_mexidas(assunto, corpo) for assunto, _, corpo in commits if not assunto.startswith(ASSUNTOS_DE_BUMP)]
 
 
 def ler_ambiente(repo, slug):
@@ -496,8 +508,8 @@ def linhas_do_ambiente(ambientes, entram, chave_antiga):
         falta = f"faltam {len(amb['fora'])} commit(s) de {' e '.join(amb['refs'])}" if amb["fora"] else "nada falta"
         depois = f"; {ambiente.situacao(amb['ultima'])}" if amb["ultima"]["id"] != amb["atual"]["id"] else ""
         linhas.append(f"  {slug}: em {amb['revisao'][:10]} ({ambiente.nome(amb['atual'])}, {ambiente.quando(amb['atual'])}); {falta}{depois}")
-        citadas = chaves_citadas("\n".join(amb["fora"]))
-        fora = [i for i in entram if i in citadas or chave_antiga.get(i) in citadas]
+        mexidas = set().union(*amb["fora"])
+        fora = [i for i in entram if i in mexidas or chave_antiga.get(i) in mexidas]
         if fora:
             linhas.append(f"    tickets da versão com commit fora ({len(fora)}): {' '.join(fora)}")
     return linhas
@@ -759,6 +771,37 @@ def chaves_citadas(texto):
     return citadas | outras
 
 
+def chaves_mexidas(assunto, corpo):
+    linhas = [""] + corpo.strip().split("\n") + [""]
+    trechos = [assunto]
+    if RE_MERGE_DE_PR.match(assunto):
+        trechos.append(linhas[1])
+    for n, linha in enumerate(linhas[1:-1], 1):
+        item = RE_ITEM.match(linha) or RE_ITEM_DE_SQUASH.match(linha)
+        if not item and not linhas[n - 1].strip() and not linhas[n + 1].strip():
+            item = RE_SO_CHAVES.match(linha)
+        if item:
+            trechos.append(item.group(1))
+    return chaves_citadas("\n".join(trechos))
+
+
+def principal_mais_antiga_que_troca(repo, versao):
+    principais = sorted((t for t in tags_de_versao(repo) if RE_VERSAO.match(t) and chave(t) < chave(versao)), key=chave)
+    return principais[-VERSOES_ATRAS] if len(principais) >= VERSOES_ATRAS else None
+
+
+def motivo_de_nao_trocar(issue, versao, limite):
+    atual, estado = campo(issue, CAMPO), campo(issue, "State")
+    if not atual or atual == versao:
+        return None
+    principal = chave(normalizar(re.sub(r"^vue", "v", atual)))[:3]
+    if limite and principal and principal < chave(limite):
+        return FORA_ANTIGA
+    if estado == ESTADO_APROVADO:
+        return FORA_APROVADO
+    return FORA_ENCERRADO if estado in ESTADOS_ENCERRADOS else None
+
+
 def em_paralelo(funcao, itens):
     with concurrent.futures.ThreadPoolExecutor(CONSULTAS_EM_PARALELO) as executor:
         return list(executor.map(funcao, itens))
@@ -787,7 +830,7 @@ def agrupar(mapa, motivo, nome, grupo=""):
     mapa.setdefault(motivo, {}).setdefault(grupo, set()).add(nome)
 
 
-def tickets_citados(citados, por_id):
+def tickets_citados(citados, por_id, com_encerrados=False):
     achados, fora, consultar = {}, {}, []
     pedidos = projetos_da_versao()
     for citada in ordenar(set(citados) - set(por_id)):
@@ -805,13 +848,36 @@ def tickets_citados(citados, por_id):
         chave_atual, estado = atual["idReadable"], campo(atual, "State")
         nome = citada if chave_atual == citada else f"{citada} (hoje {chave_atual})"
         motivo = motivo_do_projeto(projeto_de(chave_atual))
-        if estado in ESTADOS_ENCERRADOS:
+        if estado in ESTADOS_ENCERRADOS and not com_encerrados:
             agrupar(fora, FORA_ENCERRADO, nome, estado)
         elif motivo:
             agrupar(fora, motivo, nome)
         else:
             achados[citada] = por_id.get(chave_atual) or {**atual, "pelo_codigo": True}
     return achados, fora
+
+
+def juntar_no_mapa(mapa, outro):
+    for motivo, grupos in outro.items():
+        for grupo, nomes in grupos.items():
+            for nome in nomes:
+                agrupar(mapa, motivo, nome, grupo)
+
+
+def agrupar_so_citados(citacoes, por_id, com_trabalho, fora):
+    achados, sem_versao = tickets_citados(citacoes, por_id, com_encerrados=True)
+    juntar_no_mapa(fora, sem_versao)
+    so_citados = set()
+    for citada, onde in citacoes.items():
+        issue = por_id.get(citada) or achados.get(citada)
+        if not issue or issue["idReadable"] in com_trabalho:
+            continue
+        atual = issue["idReadable"]
+        so_citados.add(atual)
+        antiga = "" if atual == citada else f"como {citada}, "
+        commits = ", ".join(sha for shas in onde.values() for sha in shas)
+        agrupar(fora, FORA_SO_CITADO, f"{atual} ({antiga}commit {commits})", " + ".join(onde))
+    return so_citados
 
 
 def aptos_do_engage(hoje=None):
@@ -953,7 +1019,7 @@ def sobras_da_anterior(anterior):
                 estado = campo(i, "State")
                 if i["idReadable"].startswith("PID-"):
                     continue
-                if estado == "Aprovado" or estado in ESTADOS_ENCERRADOS:
+                if estado == ESTADO_APROVADO or estado in ESTADOS_ENCERRADOS:
                     continue
                 sobras[i["idReadable"]] = (i, f"sobra da {v} ({estado})")
     return sobras
@@ -1097,7 +1163,7 @@ def main():
     clones = clones_locais(os.path.dirname(crm))
     clones[crm_slug] = crm
     achados = {}  # slug -> {id: ["commit", "PR #1"]}
-    chave_antiga, vistos, fica_fora, so_hotfix = {}, set(), {}, {}
+    chave_antiga, vistos, fica_fora, so_hotfix, citacoes = {}, set(), {}, {}, {}
     for s in sorted(set(clones) | set(citados)):
         if s in clones:
             repo = clones[s]
@@ -1106,12 +1172,14 @@ def main():
                 continue
             buscar(repo)
             base = ultima_principal(repo, antes_de=a.versao) if s == crm_slug else base_do_servico(repo, s, ramo, a.versao)[0]
-            commits, de_hotfix = set(), {}
+            commits, de_hotfix, citados_no_ramo = set(), {}, {}
             if not so_git:
                 em_hotfix = {} if conf.get(s, ("",))[0] == "fora" else publicados_em_hotfix(repo, base, a.versao, ramo)
-                commits, de_hotfix = ids_em_commits(repo, ramo, base, ramos_de_producao(s), em_hotfix)
+                commits, de_hotfix, citados_no_ramo = ids_em_commits(repo, ramo, base, ramos_de_producao(s), em_hotfix)
         else:
-            ramo, commits, de_hotfix = None, set(), {}
+            ramo, commits, de_hotfix, citados_no_ramo = None, set(), {}, {}
+        for i, shas in citados_no_ramo.items():
+            citacoes.setdefault(i, {})[s] = shas
         try:
             prs = {} if so_git else ids_em_prs(f"{WORKSPACE}/{s}")
         except SystemExit:
@@ -1122,10 +1190,7 @@ def main():
         if not so_git:
             novos, nao_entram = tickets_citados((commits | set(de_hotfix) | set(prs)) - vistos, por_id)
             vistos |= commits | set(de_hotfix) | set(prs)
-            for motivo, grupos in nao_entram.items():
-                for grupo, nomes in grupos.items():
-                    for nome in nomes:
-                        agrupar(fica_fora, motivo, nome, grupo)
+            juntar_no_mapa(fica_fora, nao_entram)
             for citada, atual in novos.items():
                 por_id[atual["idReadable"]] = atual
                 if atual["idReadable"] != citada:
@@ -1216,14 +1281,17 @@ def main():
         else:
             numeros = ", ".join(pr.removeprefix("PR ") for pr in onde.values())
             agrupar(fica_fora, FORA_SO_PR, f"{i} (PR {numeros})", " + ".join(onde))
-    entram = ordenar(origem)
+    limite = principal_mais_antiga_que_troca(crm, a.versao)
+    sem_troca = {i: motivo for i in origem if (motivo := motivo_de_nao_trocar(por_id[i], a.versao, limite))}
+    for i, motivo in sem_troca.items():
+        agrupar(fica_fora, motivo, i, campo(por_id[i], CAMPO))
+    entram = ordenar(set(origem) - set(sem_troca))
     # Versão de outra linha (Vue, hotfix do Vue...) no campo: trocar apaga a dela; só com confirmação.
     outra_linha = [i for i in entram if campo(por_id[i], CAMPO) and campo(por_id[i], CAMPO) != a.versao
                    and not RE_BACKEND.match(campo(por_id[i], CAMPO)) and not RE_VUE.match(campo(por_id[i], CAMPO))
                    and i not in a.trocar and i not in sobras]
     # Confirmado que fica na outra linha: sai desta versão sem mexer no campo.
-    # Aprovado na outra linha já foi testado nela: fica lá, sem perguntar.
-    mantidos = [i for i in outra_linha if i in a.manter or campo(por_id[i], "State") == "Aprovado"]
+    mantidos = [i for i in outra_linha if i in a.manter]
     entram = [i for i in entram if i not in mantidos]
     outra_linha = [i for i in outra_linha if i not in mantidos]
     entram, a_pedido = separar_a_pedido(entram)
@@ -1236,12 +1304,14 @@ def main():
     for i in so_fora:
         if i not in origem and i not in prs_abertos:
             agrupar(fica_fora, FORA_NAO_SOBE, i, ", ".join(s for s in achados if i in achados[s]))
+    com_trabalho = set(so_hotfix) | set(origem) | set(so_fora) | set(prs_abertos)
+    so_citados = agrupar_so_citados({i: onde for i, onde in citacoes.items() if i not in vistos}, por_id, com_trabalho, fica_fora)
     for i in set(so_hotfix) - set(origem) - set(so_fora) - set(prs_abertos):
         agrupar(fica_fora, FORA_HOTFIX, i, so_hotfix[i])
-    for i in set(sobras) - set(so_hotfix) - set(origem) - set(so_fora) - set(prs_abertos):
+    for i in set(sobras) - com_trabalho - so_citados:
         agrupar(fica_fora, FORA_SOBRA, i, campo(por_id[i], CAMPO))
     sem_codigo = []
-    for i in set(pendentes) - set(sobras) - set(so_hotfix) - set(origem) - set(so_fora) - set(prs_abertos):
+    for i in set(pendentes) - set(sobras) - com_trabalho - so_citados:
         if i in publicados:
             agrupar(fica_fora, FORA_PUBLICADO, i, publicados[i][0])
         elif campo(por_id[i], CAMPO):

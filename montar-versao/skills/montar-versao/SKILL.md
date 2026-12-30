@@ -95,7 +95,8 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
      pergunte se ele sobe na versão de bugfix de segunda. Registre a resposta no arquivo
      (`<slug> entra <rótulo>` ou `<slug> fora`) e rode o plano de novo.
    - Ticket que já tem versão de outra linha no campo: trocar apaga a dela. `vue…` não
-     conta como outra linha: troca sozinho, mesmo Aprovado. Se for trocar, use `TROCAR="IN-1 IN-2" montar.sh preparar`. Se ficar na outra
+     conta como outra linha: troca sozinho. Aprovado não entra na pergunta: fica na versão que já
+     tem (ver Quem nunca troca de versão). Se for trocar, use `TROCAR="IN-1 IN-2" montar.sh preparar`. Se ficar na outra
      linha, use `MANTER="IN-1 IN-2" montar.sh preparar`: o ticket sai desta versão e o
      campo não muda. Os dois podem ir juntos, cada ticket em um.
    - Ticket que não deve subir nesta versão (ex.: de projeto que fica fora): `SEM_TICKET="DEL-2594 ..." montar.sh preparar` tira da versão, sem gravar Versão nem pedir o valor no projeto dele; o mapa mostra `fora a pedido`.
@@ -114,17 +115,17 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
    Rodar de novo é seguro. Bump feito não se refaz, e ticket que já está na versão fica
    como está. O ticket de versão é atualizado, não duplicado.
 4. **Outros ajustes.** Depois que nada está `A CONFIRMAR`, cubra o que sobe sem ticket na
-   versão: só o que entrou sem tracking, os commits que não citam ticket nenhum (do CRM e
-   dos serviços que entram). Commit que cita ticket (WEB, IN, LAT, DEL, PRD...) é testado
-   pelo dele, mesmo fora desta versão. Commit que já saiu em hotfix fica fora do material. Para cada área, o QA recebe o que pode ter sido
+   versão: só o que entrou sem tracking, os commits sem ticket próprio (do CRM e
+   dos serviços que entram). Commit que mexe em ticket (WEB, IN, LAT, DEL, PRD...; ver Citado
+   ou mexido) é testado pelo dele, mesmo fora desta versão. O que só menciona outro ticket no
+   texto continua no material. Commit que já saiu em hotfix fica fora do material. Para cada área, o QA recebe o que pode ter sido
    impactado. Não é o detalhe do commit. Exemplo: um LAT mexeu no filtro da listagem de
    contatos, então o item é "Listagens de contatos".
    Os tickets de "Outros ajustes" saem no WEB com Responsável Claude Bot (pessoa do projeto
    `Claude_Bot`; muda com `PREPARAR_RESPONSAVEL_OUTROS`), não com quem rodou.
    1. Material: `REPO=<clone> python3 scripts/preparar.py --versao <versão>
       --outros-material [--manter ...] [--trocar ...] > material.json`. São os commits da
-      versão, com assunto e arquivos, sem os que citam algum ticket. Commit que cita um
-      ticket da versão é testado pelo dele.
+      versão, com assunto e arquivos, sem os que mexem em algum ticket.
    2. Mapeie os pontos a testar. Cada ponto entra numa seção só, a do CRM mais afetada
       (Contatos, Oportunidades, Tarefas, Configurações...). Vários commits podem virar um
       ponto.
@@ -205,9 +206,26 @@ Estados de validação: Commit feito, Apto para teste, Em teste, Reprovado e Agu
 Ticket nesses estados com código publicado em tag mais antiga **não** muda de versão: só aparece
 no mapa.
 
-O Aprovado da anterior só muda de versão pelo código: se tem commit no ramo que a tag
-anterior não tem, entra como qualquer outro ticket. A data da
-aprovação não conta: o QA aprova depois da tag, testando no insider, e o código já subiu com ela.
+**Quem nunca troca de versão.** Só ticket em aberto se move, e só das duas principais anteriores.
+Mesmo com commit novo, e mesmo com `TROCAR`, ficam na versão que já têm no campo:
+- Aprovado, Finalizado, Cancelado, Duplicado e Done, em qualquer linha (`vue…` inclusive);
+- ticket com versão de mais de duas principais atrás: na v26.4.020, da v26.4.017 para trás. Hotfix
+  e `vue…` contam como a principal deles, e a conta segue as tags do CRM na virada do trimestre.
+
+A regra é sobre mover: Aprovado **sem** versão no campo, com trabalho no código, entra na nova.
+
+**Citado ou mexido.** Só entra na versão, e só ganha o campo Versão, o ticket em que houve trabalho.
+Conta como trabalho a chave:
+- no assunto do commit;
+- no título ou na branch do PR ou do merge;
+- no começo de uma linha do corpo, como item de entrega: `- DEL-3080: texto`, com ou sem marcador,
+  uma ou mais chaves antes dos dois-pontos (`DEL-2075, DEL-2076: texto`);
+- no escopo de um commit listado no corpo de um squash: `- fix(DEL-2653): texto`;
+- sozinha num parágrafo do corpo (`DEL-2257 DEL-2258`).
+
+Menção no meio do texto ("a regra veio do WEB-31302") não conta, nem linha quebrada que por acaso
+começa pela chave. Ticket só citado fica fora, com o campo intocado, e o mapa mostra "só citado", o
+repo e o commit. Confira essa linha: entrega escrita só como "Resolve também o WEB-1" cai nela.
 
 A sobra com commit novo troca a versão anterior pela nova sem A CONFIRMAR, mesmo a da linha
 `vue…`. O plano mostra o commit e "sobra da … (estado)".
@@ -231,7 +249,7 @@ responsável, não põe serviço na versão e sai no mapa como pendente, com o n
 antes da montagem, a montagem o põe na versão. Vale também para a sobra da principal anterior.
 Quem já está com a versão nova no campo continua nela.
 
-O script acha os tickets pelas chaves citadas nos commits e nos PRs, e busca por
+O script acha os tickets pelas chaves mexidas nos commits e nos PRs, e busca por
 estado os que estão em validação. O ramo de teste
 é `alpha`; sem alpha, `development` ou `homolog` (ex.: for-whats); projeto que entra no `projetos.conf` e só tem `master` ou `main` usa esse (ex.: mailcenter). Os projetos vêm:
 - dos clones locais do workspace (irmãos do nectarcrm);
@@ -248,7 +266,10 @@ se vê o que está ou não subindo. Ficam fora:
 - em aberto na versão anterior, sem commit novo: fica nela, agrupado pela versão do campo;
 - código já publicado em tag anterior e validação ainda pendente, agrupado pela tag;
 - outra versão no campo, sem código achado;
-- citado no código, mas encerrado;
+- só citado no corpo de um commit, com o repo e o commit;
+- versão de mais de duas atrás, agrupado pela versão do campo;
+- aprovado, com a versão que já tem;
+- com código, mas encerrado;
 - projeto sem o campo Versão (FI, FIEG, LAT), com o ID;
 - ticket não encontrado no Engage (todo IN cai aqui: o Engage não tem o projeto);
 - PID; projeto fora do `PREPARAR_PROJETOS`; só em projeto `fora`; mantido em outra linha; `SEM_TICKET`.

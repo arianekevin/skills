@@ -455,6 +455,19 @@ class ComClones(unittest.TestCase):
             preparar.main()
         return saida.getvalue(), erro.getvalue()
 
+    def sobra(self, chave, estado, versao="v26.4.016"):
+        no_engage(self.falso, chave, estado, versao)
+        achado = {"key": chave, "title": f"Ticket {chave}", "state": {"name": estado},
+                  "fieldValues": [{"name": "Versão", "value": versao}]}
+        self.falso.buscas["aptos"].append(achado)
+        self.falso.buscas.setdefault(chave.split("-")[0], []).append(achado)
+
+    def servico_com_a_tag_da_anterior(self, mensagem):
+        bi = self.clone("sparknectarbi")
+        self.commit(bi, mensagem)
+        self.git(bi, "tag", "v26.4.016")
+        return bi
+
 
 class QuemEntraNoPlano(ComClones):
     def test_estado_nao_encerrado_entra_por_commit_e_so_pr_aberto_fica_pendente(self):
@@ -471,7 +484,7 @@ class QuemEntraNoPlano(ComClones):
         self.assertIn("  WEB-604  nectarcrm (commit)  Ticket WEB-604", saida)
         self.assertIn("    código no ramo de teste, ainda sem tag (1): WEB-604\n", saida)
         self.assertIn("    pendente, só PR aberto (3): nectarcrm: WEB-601 (PR #1) WEB-602 (PR #2) WEB-605 (PR #4)\n", saida)
-        self.assertIn("    citado no código, mas encerrado (1): Finalizado: WEB-603\n", saida)
+        self.assertIn("    com código, mas encerrado (1): Finalizado: WEB-603\n", saida)
         self.assertIn("    ticket não encontrado no Engage (1): WEB-404404\n", saida)
 
     def test_todo_projeto_com_o_campo_entra_e_os_sem_o_campo_vao_para_o_mapa(self):
@@ -608,19 +621,6 @@ class QuemEntraNoPlano(ComClones):
         self.commit(self.crm, "fix: sem ticket, novo")
         saida, _ = self.plano("--outros-material")
         self.assertEqual([c["assunto"] for c in json.loads(saida)], ["fix: sem ticket, novo"])
-
-    def sobra(self, chave, estado, versao="v26.4.016"):
-        no_engage(self.falso, chave, estado, versao)
-        achado = {"key": chave, "title": f"Ticket {chave}", "state": {"name": estado},
-                  "fieldValues": [{"name": "Versão", "value": versao}]}
-        self.falso.buscas["aptos"].append(achado)
-        self.falso.buscas.setdefault(chave.split("-")[0], []).append(achado)
-
-    def servico_com_a_tag_da_anterior(self, mensagem):
-        bi = self.clone("sparknectarbi")
-        self.commit(bi, mensagem)
-        self.git(bi, "tag", "v26.4.016")
-        return bi
 
     def test_sobra_com_commit_ja_na_ultima_tag_nao_troca_de_versao(self):
         self.falso.buscas["WEB"] = []
@@ -780,16 +780,138 @@ class QuemEntraNoPlano(ComClones):
         self.assertIn("    projeto sem clone, citado no ticket (1): WEB-620\n", saida)
         self.assertNotIn("WEB-621", saida)
 
-    def test_outra_linha_mantem_so_o_aprovado_e_confirma_os_demais(self):
+    def test_outra_linha_aprovado_fica_e_os_demais_pedem_confirmacao(self):
         for n, estado in enumerate(("Aprovado", "Commit feito", "Reprovado", "Apto para teste")):
             por_no_falso = na_busca if estado in preparar.ESTADOS_DA_BUSCA else no_engage
             por_no_falso(self.falso, f"WEB-63{n}", estado, versao="app-1.2")
             self.commit(self.crm, f"WEB-63{n} fix: algo")
         saida, _ = self.plano()
-        self.assertIn("    fica na versão de outra linha (1): app-1.2: WEB-630\n", saida)
+        self.assertIn("    aprovado, fica na versão que já tem (1): app-1.2: WEB-630\n", saida)
         self.assertIn("A CONFIRMAR: WEB-631 WEB-632 WEB-633 já têm versão de outra linha", saida)
         saida, _ = self.plano("--manter", "WEB-631", "WEB-632", "WEB-633")
         self.assertNotIn("A CONFIRMAR: WEB", saida)
+        self.assertIn("    fica na versão de outra linha (3): app-1.2: WEB-631 WEB-632 WEB-633\n", saida)
+        saida, _ = self.plano("--trocar", "WEB-630", "WEB-631", "WEB-632", "WEB-633")
+        self.assertIn("    aprovado, fica na versão que já tem (1): app-1.2: WEB-630\n", saida)
+
+
+class CitadoOuMexido(ComClones):
+    def mexidas(self, assunto, corpo=""):
+        with self.falso:
+            return preparar.chaves_mexidas(assunto, corpo)
+
+    def shas(self, repo):
+        return subprocess.run(["git", "-C", repo, "log", "-1", "--format=%h"], capture_output=True, text=True, check=True).stdout.strip()
+
+    def patches(self):
+        return [c[1] for c in self.falso.escritas() if c[0] == "PATCH"]
+
+    def test_assunto_e_item_do_corpo_contam_como_trabalho(self):
+        for assunto, corpo, esperadas in (
+                ("fix(WEB-31325): anexo (WEB-31326)", "", {"WEB-31325", "WEB-31326"}),
+                ("Merge branch 'fix/WEB-701-tela' into alpha", "", {"WEB-701"}),
+                ("Merged in ajuste (pull request #17)", "fix (DEL-2111): indexação\n\nvista no DEL-2112", {"DEL-2111"}),
+                ("fix(DEL-2845): Ficha em dia", "- DEL-3079: usa o responsável\n  regra da Fila\n- DEL-3080: GET\n* **DEL-3082:** 7 dias",
+                 {"DEL-2845", "DEL-3079", "DEL-3080", "DEL-3082"}),
+                ("feat: quadros", "DEL-2075, DEL-2076: filtro\nDEL-1777 (parte do front): confirmação", {"DEL-2075", "DEL-2076", "DEL-1777"}),
+                ("feat: squash", "- fix(DEL-2653): ligação\n- feat(talk): extrato", {"DEL-2653"}),
+                ("fix: ranking", "O gestor vê o time.\n\nDEL-2257 DEL-2258\n\nClaude-Session: x", {"DEL-2257", "DEL-2258"})):
+            with self.subTest(assunto):
+                self.assertEqual(self.mexidas(assunto, corpo), esperadas)
+
+    def test_mencao_no_meio_do_texto_ou_linha_quebrada_nao_conta(self):
+        for corpo in ("(watch incluído no DEL-2559); a anterior ficou de fora.", "A tela cheia usa esse método desde o WEB-23363; a gaveta não",
+                      'A regra "abre quem enxerga" (WEB-31302) foi posta', "como o\nWEB-22853, como o TaskFinishFlow. Remove",
+                      "tratados em\n  DEL-2051, DEL-2118 e DEL-2180.", "vem da\nDEL-432 e só existe na linha v26.4.011", "o\nDEL-2128 de manter: algo",
+                      "igual ao\nDEL-2257", "- lead_score: cargo (WEB-22157)", "Ref: WEB-1", "- PID-2398 trocado por PID-2411"):
+            with self.subTest(corpo):
+                self.assertEqual(self.mexidas("fix: sem ticket", corpo), set())
+        self.assertEqual(self.mexidas("test: rodada", "- WEB-23343 (#7979): obsoleto pelo DEL-2088"), {"WEB-23343"})
+
+    def test_so_citado_fica_fora_do_mapa_com_o_commit_e_sem_gravar(self):
+        self.falso.buscas["WEB"] = []
+        self.commit(self.crm, "fix(WEB-801): menu\n\nObserva a rota desde o DEL-802, o DEL-803, o DEL-804 e o WEB-805.\n\n- DEL-806: item")
+        sha = self.shas(self.crm)
+        for chave, estado in (("WEB-801", "Commit feito"), ("DEL-804", "Finalizado"), ("DEL-806", "Novo")):
+            no_engage(self.falso, chave, estado)
+        self.sobra("DEL-802", "Reprovado")
+        na_busca(self.falso, "DEL-803", "Em teste")
+        self.pr(5, "WEB-805 fix: em PR")
+        no_engage(self.falso, "WEB-805", "Novo")
+        saida, _ = self.plano()
+        self.assertIn("  Entra (2):\n    código no ramo de teste, ainda sem tag (2): DEL-806 WEB-801\n", saida)
+        self.assertIn("  Fica fora (4):\n    pendente, só PR aberto (1): nectarcrm: WEB-805 (PR #5)\n"
+                      f"    só citado (3): nectarcrm: DEL-802 (commit {sha}) DEL-803 (commit {sha}) DEL-804 (commit {sha})\n", saida)
+        self.rodar()
+        self.assertEqual(sorted(self.patches()), ["issues/DEL-806", "issues/WEB-801"])
+
+    def test_citado_num_projeto_e_mexido_em_outro_entra(self):
+        self.falso.buscas["WEB"] = []
+        self.commit(self.crm, "fix: sem ticket\n\nVem do DEL-810.")
+        bi = self.servico_com_a_tag_da_anterior("chore: antigo")
+        self.commit(bi, "DEL-810 fix: no BI")
+        no_engage(self.falso, "DEL-810", "Commit feito")
+        saida, _ = self.plano()
+        self.assertIn("  Entra (1):\n    código no ramo de teste, ainda sem tag (1): DEL-810\n  Fica fora (0):\n", saida)
+
+    def test_so_citado_pela_chave_antiga_aparece_com_a_atual(self):
+        self.falso.buscas["WEB"] = []
+        self.commit(self.crm, "fix: sem ticket\n\nVem do WEB-31099.")
+        saida, _ = self.plano()
+        self.assertIn(f"    só citado (1): nectarcrm: DEL-2594 (como WEB-31099, commit {self.shas(self.crm)})\n", saida)
+
+    def test_material_leva_o_commit_que_so_menciona_outro_ticket(self):
+        self.falso.buscas["WEB"] = []
+        self.commit(self.crm, "fix: lista em branco\n\nVem do DEL-820.")
+        self.commit(self.crm, "fix: com item\n\n- DEL-821: filtro")
+        self.commit(self.crm, "fix(WEB-822): com ticket")
+        saida, _ = self.plano("--outros-material")
+        self.assertEqual([c["assunto"] for c in json.loads(saida)], ["fix: lista em branco"])
+
+
+class VersaoQueNaoTroca(ComClones):
+    def setUp(self):
+        super().setUp()
+        self.falso.buscas["WEB"] = []
+        for n in ("017", "018", "019"):
+            self.commit(self.crm, f"chore: bump versao para v26.4.{n}")
+            self.git(self.crm, "tag", f"v26.4.{n}")
+
+    def com_commit(self, chave, estado, versao=None):
+        na_busca(self.falso, chave, estado, versao)
+        self.commit(self.crm, f"{chave} fix: commit novo")
+
+    def test_so_as_duas_principais_anteriores_trocam(self):
+        for n, versao in enumerate(("v26.4.017", "v26.4.017.3", "vue26.4.015", "v26.4.18", "v26.4.018.2", "vue26.4.019")):
+            self.com_commit(f"WEB-83{n}", "Reprovado", versao)
+        for extras in ((), ("--trocar", "WEB-830", "WEB-831", "WEB-832")):
+            saida, _ = self.plano(*extras, versao="v26.4.020")
+            self.assertIn("    código no ramo de teste, ainda sem tag (3): WEB-833 WEB-834 WEB-835\n", saida)
+            self.assertIn("  Fica fora (3):\n    versão de mais de duas atrás, não troca nem com commit novo (3): "
+                          "vue26.4.015: WEB-832 · v26.4.017: WEB-830 · v26.4.017.3: WEB-831\n", saida)
+
+    def test_na_virada_do_trimestre_conta_pelas_tags(self):
+        self.com_commit("WEB-840", "Reprovado", "v26.4.017")
+        self.com_commit("WEB-841", "Reprovado", "v26.4.018")
+        saida, _ = self.plano(versao="v27.1.001")
+        self.assertIn("ainda sem tag (1): WEB-841\n", saida)
+        self.assertIn("não troca nem com commit novo (1): v26.4.017: WEB-840\n", saida)
+
+    def test_aprovado_e_encerrado_com_versao_nao_trocam_e_aprovado_sem_versao_entra(self):
+        self.com_commit("WEB-850", "Aprovado", "v26.4.019")
+        self.com_commit("WEB-851", "Aprovado", "vue26.4.019")
+        self.com_commit("WEB-852", "Aprovado")
+        self.com_commit("WEB-853", "Reprovado", "v26.4.019")
+        encerrados = ("Cancelado", "Done", "Duplicado", "Finalizado")
+        for n, estado in enumerate(encerrados):
+            no_engage(self.falso, f"WEB-86{n}", estado, "v26.4.019")
+            self.commit(self.crm, f"WEB-86{n} fix: commit novo")
+        saida, _ = self.plano("--trocar", "WEB-850", "WEB-851", versao="v26.4.020")
+        self.assertIn("    código no ramo de teste, ainda sem tag (2): WEB-852 WEB-853\n", saida)
+        self.assertIn("    aprovado, fica na versão que já tem (2): vue26.4.019: WEB-851 · v26.4.019: WEB-850\n", saida)
+        self.assertIn("    com código, mas encerrado (4): Cancelado: WEB-860 · Done: WEB-861 · Duplicado: WEB-862 · Finalizado: WEB-863\n", saida)
+        self.rodar(versao="v26.4.020")
+        self.assertEqual(sorted(c[1] for c in self.falso.escritas() if c[0] == "PATCH"), ["issues/WEB-852", "issues/WEB-853"])
 
 
 BUILD_CRM, BUILD_BI, BUILD_IA = "NectarCrm_Qa_DeployToQa2OnDocker", "NectarBiService_DockerImage", "Resources_NectarAi_Pipeline"
