@@ -42,7 +42,7 @@ sempre por `montar.sh montar --plano`:
    - Mais de um valor novo → erro; resolva com quem acionou.
 
 Mostre a decisão e o plano. `preparar` e `principal` continuam chamáveis direto: o preparo
-roda mais de uma vez (A CONFIRMAR, `OUTROS=…`), e essas rodadas voltam a `preparar`. Não
+roda mais de uma vez (A CONFIRMAR), e essas rodadas voltam a `preparar`. Não
 passe por `montar` de novo, porque o valor já existe e ele iria taguear.
 
 ## Dias de subida: segunda e quarta
@@ -114,75 +114,6 @@ campo Versão, o campo Versão dos tickets e o ticket de versão.
 
    Rodar de novo é seguro. Bump feito não se refaz, e ticket que já está na versão fica
    como está. O ticket de versão é atualizado, não duplicado.
-4. **Outros ajustes.** Depois que nada está `A CONFIRMAR`, cubra o que sobe sem ticket na
-   versão: só o que entrou sem tracking, os commits sem ticket próprio (do CRM e
-   dos serviços que entram). Commit que mexe em ticket (WEB, IN, LAT, DEL, PRD...; ver Citado
-   ou mexido) é testado pelo dele, mesmo fora desta versão. O que só menciona outro ticket no
-   texto continua no material. Commit que já saiu em hotfix fica fora do material. Para cada área, o QA recebe o que pode ter sido
-   impactado. Não é o detalhe do commit. Exemplo: um LAT mexeu no filtro da listagem de
-   contatos, então o item é "Listagens de contatos".
-   Os tickets de "Outros ajustes" saem no WEB com Responsável Claude Bot (pessoa do projeto
-   `Claude_Bot`; muda com `PREPARAR_RESPONSAVEL_OUTROS`), não com quem rodou.
-   1. Material: `REPO=<clone> python3 scripts/preparar.py --versao <versão>
-      --outros-material [--manter ...] [--trocar ...] > material.json`. São os commits da
-      versão, com assunto e arquivos, sem os que mexem em algum ticket.
-   2. Mapeie os pontos a testar. Cada ponto entra numa seção só, a do CRM mais afetada
-      (Contatos, Oportunidades, Tarefas, Configurações...). Vários commits podem virar um
-      ponto.
-
-      Cada ponto é uma ação curta que o QA executa, com o perfil quando ele importa:
-      "Listar contatos", "Abrir modal de tarefa", "Visualizar oportunidade com usuário
-      básico". Leia o corpo do commit para achar a ação.
-      - Não escreva passo a passo.
-      - Não escreva área genérica ("Tabelas: permissões").
-      - Não escreva o que mudou ("passa a validar...").
-   3. Monte os tickets:
-      - seção com mais de 8 pontos fica num ticket só dela;
-      - as menores se juntam, até 8 pontos por ticket;
-      - junte seções próximas: Oportunidades com Qualificação, Tarefas com Compromissos.
-      Organize os tickets de forma fluida.
-   4. Escreva o agrupamento num JSON que dure até a build, em
-      `~/.claude/montar-versao/outros-<versão>.json` (a montagem parte dele):
-      ```json
-      {"tickets": [{"secoes": [{"nome": "Oportunidades", "itens": [
-          {"testar": "Mudar etapa pelo stepper e pela barra lateral", "commits": ["4a022a5909"]}]},
-        {"nome": "Qualificação", "itens": [...]}]}]}
-      ```
-      Item que depende de algo fora do código (ex.: "exige MailCenter v26.3.009 ou mais novo") leva
-      `"gente": "<o motivo>"`. Sem isso o ticket vai para teste sozinho, sem ninguém conferir.
-   5. Rode `OUTROS=<json> montar.sh preparar --plano` e mostre os tickets. Depois rode o
-      mesmo comando sem `--plano`.
-
-   O script recusa:
-   - commit do material sem item;
-   - sha que não é da versão;
-   - seção repetida;
-   - ticket que junta seções e passa de 8 itens (`OUTROS_LIMITE`).
-
-   Cada ticket nasce no WEB, tipo bug, prioridade baixa, com Ambiente
-   de Teste Alpha e o campo Versão. O título é "Outros ajustes - <seções>". Rodar de novo atualiza o ticket de mesmo
-   título. Se o agrupamento mudou, o ticket com título que não existe mais sai como
-   `SOBROU`: leve isso a quem acionou.
-
-   **Estado: "Apto para teste" só com a build no ar.** Os tickets levam tudo que está no ramo, mas
-   cada um só vai para "Apto para teste" se o ambiente de teste já tem **todos** os commits dos itens
-   dele. Faltando um, ele fica em "Commit feito" e o plano diz qual (repo, sha, assunto). Se um
-   ticket em "Apto para teste" ganha item fora da build, volta. Em qualquer outro estado (Em teste,
-   Aprovado, Reprovado...) o script não mexe.
-
-   **Quem só espera a build não precisa de aviso.** O script grava no fim da descrição a linha
-   `Commits: <repo> <sha> ...`, e o organizador da esteira (a cada 5 min) passa o ticket de "Commit
-   feito" para "Apto para teste" quando todos estão no ar. Não edite essa linha à mão, não avise a
-   Ariane e não deixe nada esperando a build. Ele tem o mesmo mapa de builds de `scripts/ambiente.py`:
-   mudou aqui, mude lá (`AMBIENTE_DE_TESTE`, em `~/organizador/organizador.py` na máquina da esteira).
-
-   **Quem precisa de gente: avise a Ariane.** É o ticket com item `"gente"` ou com commit de repo que
-   o organizador não confere (sem build de teste: nectar-auth, mailcenter, leads-polling; ou com
-   `build=` próprio no `projetos.conf`). Ele sai com `Liberação manual: <motivo>` na descrição, e o
-   organizador não mexe nele. O script comenta uma vez por motivo, mencionando `@ariane.casas`
-   (`PREPARAR_AVISAR` troca), e termina com o bloco `Avisar Ariane`. Depois da gravação, mande a ela
-   uma PushNotification com os tickets, o motivo e o que falta na build. Ela confere e passa o ticket
-   para "Apto para teste" no Engage; rodar de novo com o mesmo motivo não o tira de lá.
 
 **Sobra da versão anterior.** Ticket em aberto com a versão principal anterior no campo
 (`vYY.T.NNN` ou `vueYY.T.NNN`) só recebe a nova se tem commit no ramo de teste ainda fora da
@@ -274,7 +205,7 @@ se vê o que está ou não subindo. Ficam fora:
 - ticket não encontrado no Engage (todo IN cai aqui: o Engage não tem o projeto);
 - PID; projeto fora do `PREPARAR_PROJETOS`; só em projeto `fora`; mantido em outra linha; `SEM_TICKET`.
 
-Quem já tem a versão no campo sem código novo (ex.: Outros ajustes, sobra já trocada) aparece
+Quem já tem a versão no campo sem código novo (ex.: sobra já trocada) aparece
 entre os que entram, com esse motivo. No fim saem, só em número por projeto, os que estão em
 estado de validação sem versão nem código achado. Commit
 antigo que cita a chave de antes da mudança de projeto não é ligado ao ticket nessa conta.
@@ -354,11 +285,6 @@ Isso não é AVISO e não desmarca o serviço.
    Se sair `A CONFIRMAR` (saída 5), a tag já subiu. Resolva como no preparo e rode só o Engage:
    `REPO=<clone> python3 scripts/preparar.py --versao <versão> --montagem`.
    `SEM_ENGAGE=1` pula esse passo.
-
-   A semana pode ter trazido commits novos, e aí os Outros ajustes do preparo ficam
-   desatualizados. Gere o material de novo com `--montagem` e refaça o agrupamento a partir
-   do anterior. Depois rode o `--outros <json>` (ver Outros ajustes). O material da montagem vai até
-   a tag.
 4. Serviços: sempre, em toda principal. O `montar.sh principal` lista os serviços com commit
    desde a última versão (os "Candidatos a tag") e **para com saída 5 antes de criar qualquer
    coisa** até receber `SERVICOS="slug1 slug2"` (ou `SERVICOS=nenhum`). Leve a lista a quem
@@ -523,8 +449,6 @@ sairia numa branch de backup. Hotfix não promove.
 - Saída 5 → há projeto ou ticket a confirmar, ou o valor da versão falta num projeto e o
   token não é admin dele; nenhum ticket foi gravado no Engage.
 - Credenciais do Engage: `ENGAGE_URL` e `ENGAGE_TOKEN_ARI` do ambiente, ou de
-  `~/.config/youtrack/env.engage`. O comentário para a Ariane sai pelo `ENGAGE_TOKEN_BOT` (mesmos
-  lugares). Sem ele, sai pelo token dela, e o Engage não notifica quem é dona do token: o script avisa,
-  e a PushNotification é o único aviso.
+  `~/.config/youtrack/env.engage`.
 - Credenciais do TeamCity (só leitura): `TEAMCITY_URL` e `TEAMCITY_TOKEN` do ambiente, ou
   `TEAMCITY_RUN_TOKEN` de `~/.config/ndesk-teamcity.env`.

@@ -10,7 +10,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 URL = "http://engage.teste"
-AMBIENTE = {"ENGAGE_URL": URL, "ENGAGE_TOKEN_ARI": "token-de-teste", "ENGAGE_ENV": "/nao/existe", "ENGAGE_TOKEN_BOT": "token-do-bot",
+AMBIENTE = {"ENGAGE_URL": URL, "ENGAGE_TOKEN_ARI": "token-de-teste", "ENGAGE_ENV": "/nao/existe",
             **teamcity_falso.AMBIENTE}
 
 
@@ -41,7 +41,6 @@ class EngageFalso:
         self.sem_admin = sem_admin
         self.chamadas = []
         self.teamcity = teamcity_falso.TeamCityFalso()
-        self.tokens = {}
         self.forcadas = []
         self.criados = 0
         self.projetos = {k: fixture(f"projeto_{k.lower()}") for k in ("WEB", "PID", "FI", "DEL")}
@@ -112,7 +111,6 @@ class EngageFalso:
         corpo = json.loads(pedido.data) if pedido.data else None
         metodo = pedido.get_method()
         self.chamadas.append((metodo, caminho, params, corpo))
-        self.tokens[caminho] = pedido.get_header("Authorization")
         if self.forcadas:
             status, dados, cabecalhos = self.forcadas.pop(0)
             raise erro_http(pedido.full_url, status, dados, cabecalhos)
@@ -130,9 +128,6 @@ class EngageFalso:
             return Resposta({"issue": detalhe})
         if metodo == "GET" and segmentos[0] == "issues" and segmentos[2] == "activities":
             return Resposta(self.atividades.get(segmentos[1], {"activities": []}))
-        if metodo == "POST" and segmentos[0] == "issues" and segmentos[2] == "comments":
-            self._registrar(segmentos[1], kind="comentario", body=corpo["body"])
-            return Resposta({"comment": {"body": corpo["body"]}})
         if metodo == "POST" and segmentos[0] == "fields":
             return self._criar_valor(pedido.full_url, segmentos[1], corpo)
         if metodo == "PATCH" and segmentos[0] == "issues":
@@ -179,18 +174,8 @@ class EngageFalso:
                     return Resposta({"option": opcao})
         raise AssertionError(f"campo desconhecido: {id_do_campo}")
 
-    def _registrar(self, chave, **atividade):
-        self.atividades.setdefault(chave, {"activities": []})["activities"].append(atividade)
-
     def _alterar(self, chave, corpo):
         detalhe = self._detalhe(chave)
-        if "stateId" in corpo:
-            estados = self.projetos[chave.split("-")[0]]["project"]["states"]
-            para = next(e["name"] for e in estados if e["id"] == corpo["stateId"])
-            self._registrar(chave, kind="mudanca_estado", meta={"campo": "estado", "de": detalhe["state"]["name"], "para": para})
-            detalhe["state"] = {"name": para}
-            for achado in (i for lista in self.buscas.values() for i in lista if i["key"] == chave):
-                achado["state"] = {"name": para}
         if "description" in corpo:
             detalhe["description"] = corpo["description"]
         if "assigneeId" in corpo:

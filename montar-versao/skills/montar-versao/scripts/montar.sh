@@ -295,7 +295,7 @@ preparar)
   fi
   echo
   pl=(); [ $plano = 1 ] && pl=(--plano)
-  REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" ${pl[@]+"${pl[@]}"} ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER} ${OUTROS:+--outros $OUTROS}
+  REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" ${pl[@]+"${pl[@]}"} ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER}
   ;;
 
 principal)
@@ -356,7 +356,7 @@ principal)
     elif [ -n "$anterior" ]; then
       echo "Depois: insider → $nova, master → $anterior (fast-forward)"
     fi
-    [ -n "${SEM_ENGAGE:-}" ] || { echo; REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --montagem --plano ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER} ${OUTROS:+--outros $OUTROS}; }
+    [ -n "${SEM_ENGAGE:-}" ] || { echo; REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --montagem --plano ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER}; }
     echo "(plano: nada criado)"; exit 0
   fi
 
@@ -390,7 +390,7 @@ principal)
     REPO="$clone" ALPHA="$ramo" bash "$AQUI/montar.sh" servico "$nova" || echo "ERRO: serviço $s falhou (exit $?)" >&2
   done
   # Engage: tickets que ficaram aptos na semana e a linha App do ticket de versão.
-  [ -n "${SEM_ENGAGE:-}" ] || { echo; REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --montagem ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER} ${OUTROS:+--outros $OUTROS}; }
+  [ -n "${SEM_ENGAGE:-}" ] || { echo; REPO="$REPO" python3 "$AQUI/preparar.py" --versao "$nova" --montagem ${TROCAR:+--trocar $TROCAR} ${MANTER:+--manter $MANTER}; }
   ;;
 
 hotfix)

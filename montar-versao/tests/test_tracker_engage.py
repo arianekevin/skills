@@ -197,20 +197,6 @@ class Escrita(unittest.TestCase):
                                      "priority": "critica", "assigneeId": ID_HUGO,
                                      "fields": {ID_PROJETO_PID: ID_RELEASE_PID, ID_VERSAO_PID: nova}})
 
-    def test_criar_com_estado_manda_o_id_do_estado(self):
-        with EngageFalso() as falso:
-            engage.criar("WEB", "t", "d", "bug", "baixa", "Claude_Bot", {"Ambiente de Teste": "Alpha"}, estado="Apto para teste")
-            corpo = falso.escritas()[-1][3]
-        self.assertEqual(corpo["stateId"], "6b231391d2de693f938cc64c")
-        self.assertEqual(corpo["assigneeId"], "6b0f6d90ba28e44feb156c79")
-
-    def test_estado_desconhecido_sai_com_4(self):
-        with EngageFalso() as falso:
-            codigo, mensagem = saida_de(engage.criar, "WEB", "t", "d", "bug", "baixa", "Claude_Bot", {}, estado="Nada")
-            self.assertEqual(codigo, 4)
-            self.assertIn("Nada", mensagem)
-            self.assertEqual(falso.escritas(), [])
-
     def test_responsavel_desconhecido_sai_com_4(self):
         with EngageFalso() as falso:
             codigo, mensagem = saida_de(engage.criar, "PID", "t", "d", "tarefa", "critica", "Ninguem_Aqui", {})

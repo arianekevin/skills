@@ -52,10 +52,6 @@ def credenciais():
     return url.rstrip("/"), token
 
 
-def token_do_bot():
-    return os.environ.get("ENGAGE_TOKEN_BOT") or ler_credenciais_de(arquivo_de_credenciais()).get("ENGAGE_TOKEN_BOT")
-
-
 def sair(mensagem, codigo):
     print(f"ERRO: {mensagem}", file=sys.stderr)
     sys.exit(codigo)
@@ -74,12 +70,12 @@ def _corpo_do_erro(e):
     return codigo, mensagem
 
 
-def chamar(caminho, params=None, metodo="GET", corpo=None, outro_token=None):
+def chamar(caminho, params=None, metodo="GET", corpo=None):
     url, token = credenciais()
     endereco = f"{url}/api/tracker/{caminho}"
     if params:
         endereco += "?" + urllib.parse.urlencode(params, doseq=True)
-    cabecalhos = {"Accept": "application/json", "Authorization": f"Bearer {outro_token or token}"}
+    cabecalhos = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
     dados = None
     if corpo is not None:
         cabecalhos["Content-Type"] = "application/json"
@@ -101,9 +97,9 @@ def chamar(caminho, params=None, metodo="GET", corpo=None, outro_token=None):
             raise ErroEngage(e.code, codigo, mensagem)
 
 
-def pedir(caminho, params=None, metodo="GET", corpo=None, outro_token=None):
+def pedir(caminho, params=None, metodo="GET", corpo=None):
     try:
-        return chamar(caminho, params, metodo, corpo, outro_token)
+        return chamar(caminho, params, metodo, corpo)
     except ErroEngage as e:
         sair(f"Engage: {metodo} {caminho} → HTTP {e.status}: {e.mensagem}", 4)
 
@@ -276,30 +272,9 @@ def id_da_pessoa(chave_do_projeto, responsavel):
     sair(f"Engage: {responsavel} não está entre as pessoas do projeto {chave_do_projeto}", 4)
 
 
-def id_do_estado(chave_do_projeto, nome):
-    estado = next((s for s in projeto(chave_do_projeto)["project"].get("states") or [] if s["name"] == nome), None)
-    if not estado:
-        sair(f"Engage: projeto {chave_do_projeto} não tem o estado {nome}", 4)
-    return estado["id"]
-
-
-def por_estado(chave, de, para):
-    atual = _detalhe_bruto(chave)
-    if (atual.get("state") or {}).get("name") != de:
-        return False
-    pedir(f"issues/{atual['key']}", metodo="PATCH", corpo={"stateId": id_do_estado(atual["project"]["key"], para)})
-    return True
-
-
-def comentar(chave, texto):
-    pedir(f"issues/{chave}/comments", metodo="POST", corpo={"body": texto}, outro_token=token_do_bot())
-
-
-def criar(chave_do_projeto, titulo, descricao, tipo, prioridade, responsavel, campos, estado=None):
+def criar(chave_do_projeto, titulo, descricao, tipo, prioridade, responsavel, campos):
     corpo = {"title": titulo, "description": descricao, "type": tipo, "priority": prioridade,
              "assigneeId": id_da_pessoa(chave_do_projeto, responsavel),
              "fields": dict(_opcao(chave_do_projeto, nome, valor) for nome, valor in campos.items())}
-    if estado:
-        corpo["stateId"] = id_do_estado(chave_do_projeto, estado)
     resposta = pedir(f"projects/{chave_do_projeto}/issues", metodo="POST", corpo=corpo) or {}
     return (resposta.get("issue") or resposta).get("key")

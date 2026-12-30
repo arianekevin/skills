@@ -1,4 +1,4 @@
-import argparse, contextlib, copy, datetime, io, json, os, re, subprocess, tempfile, unittest, urllib.error
+import contextlib, copy, datetime, io, json, os, re, subprocess, tempfile, unittest, urllib.error
 from unittest import mock
 
 from engage_falso import EngageFalso, erro_http
@@ -200,99 +200,6 @@ class GravacaoDoPreparo(unittest.TestCase):
             self.assertEqual(pid, "PID-2395")
             self.assertEqual([(c[0], c[1], c[3]) for c in falso.escritas()],
                              [("PATCH", "issues/PID-2395", {"description": "nova descrição"})])
-
-
-ID_CLAUDE_BOT = "6b0f6d90ba28e44feb156c79"
-ID_APTO_WEB = "6b231391d2de693f938cc64c"
-ID_AMBIENTE_WEB, ID_ALPHA_WEB = "6b231393d2de693f938ccd94", "6b231393d2de693f938ccd9c"
-ID_VERSAO_WEB, ID_V016_WEB = "6b231396d2de693f938cd9da", "6b231396d2de693f938cdb4b"
-ID_PROJETO_WEB, ID_BUGFIX_WEB = "6b231392d2de693f938cc6d1", "6b231392d2de693f938cc6de"
-ID_APLICACAO_WEB, ID_APLICACAO_WEB_WEB = "6b231397d2de693f938cde6c", "6b231397d2de693f938cde72"
-MATERIAL = [{"repo": "nectarcrm", "sha": "aaa1111", "assunto": "fix: filtro da listagem", "arquivos": []},
-            {"repo": "nectarcrm", "sha": "bbb2222", "assunto": "fix: modal de tarefa", "arquivos": []}]
-
-
-def agrupamento(pasta, *secoes):
-    caminho = os.path.join(pasta, "outros.json")
-    with open(caminho, "w") as f:
-        json.dump({"tickets": [{"secoes": [{"nome": nome, "itens": [{"testar": testar, "commits": [sha]}]}]}
-                               for nome, testar, sha in secoes]}, f)
-    return argparse.Namespace(outros=caminho, versao="v26.4.016", trocar=[], manter=[])
-
-
-def outros_ajustes_no_web(falso, chave, titulo, descricao):
-    falso.buscas["WEB"].append({"key": chave, "title": titulo, "state": {"name": "Apto para teste"},
-                                "fieldValues": [{"name": "Versão", "value": "v26.4.016"}],
-                                "updatedAt": "2026-12-21T12:00:00Z"})
-    falso._detalhe(chave)["description"] = descricao
-
-
-PULADO = {"nectarcrm": {"pulado": True, "motivo": "pulada"}}
-
-
-def rodar_outros(a, material, gravar, **kwargs):
-    saida = io.StringIO()
-    with contextlib.redirect_stdout(saida):
-        preparar.outros(a, material, gravar, PULADO, **kwargs)
-    return saida.getvalue()
-
-
-class OutrosAjustes(unittest.TestCase):
-    def test_cria_no_web_atualiza_o_de_mesmo_titulo_e_aponta_o_que_sobrou(self):
-        with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
-            outros_ajustes_no_web(falso, "WEB-25163", "Outros ajustes - Contatos", "antiga")
-            outros_ajustes_no_web(falso, "WEB-25164", "Outros ajustes - Produtos", "antiga")
-            a = agrupamento(pasta, ("Contatos", "Listar contatos", "aaa1111"), ("Tarefas", "Abrir modal de tarefa", "bbb2222"))
-            saida = rodar_outros(a, MATERIAL, gravar=True)
-            escritas = falso.escritas()
-        self.assertEqual([(c[0], c[1]) for c in escritas], [("PATCH", "issues/WEB-25163"), ("POST", "projects/WEB/issues")])
-        self.assertIn("**Contatos**\n- Listar contatos\n\nCommits: nectarcrm aaa1111\n", escritas[0][3]["description"])
-        corpo = escritas[1][3]
-        self.assertEqual({k: v for k, v in corpo.items() if k != "description"},
-                         {"title": "Outros ajustes - Tarefas", "type": "bug", "priority": "baixa",
-                          "assigneeId": ID_CLAUDE_BOT, "stateId": ID_APTO_WEB,
-                          "fields": {ID_PROJETO_WEB: ID_BUGFIX_WEB, ID_APLICACAO_WEB: ID_APLICACAO_WEB_WEB,
-                                     ID_AMBIENTE_WEB: ID_ALPHA_WEB, ID_VERSAO_WEB: ID_V016_WEB}})
-        self.assertTrue(corpo["description"].startswith("Ajustes da v26.4.016 sem ticket próprio na versão."))
-        self.assertIn("SOBROU: WEB-25164 (Outros ajustes - Produtos)", saida)
-        self.assertIn("Outros ajustes: WEB-25163 WEB-9001", saida)
-
-    def test_rodar_de_novo_com_a_mesma_descricao_nao_grava(self):
-        with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
-            a = agrupamento(pasta, ("Contatos", "Listar contatos", "aaa1111"), ("Tarefas", "Abrir modal de tarefa", "bbb2222"))
-            rodar_outros(a, MATERIAL, gravar=True)
-            descricoes = {c[3]["title"]: c[3]["description"] for c in falso.escritas()}
-            for n, (titulo, descricao) in enumerate(sorted(descricoes.items())):
-                outros_ajustes_no_web(falso, f"WEB-900{n + 1}", titulo, descricao)
-            antes = len(falso.escritas())
-            rodar_outros(a, MATERIAL, gravar=True)
-            self.assertEqual(len(falso.escritas()), antes)
-
-    def test_plano_nao_grava(self):
-        with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
-            outros_ajustes_no_web(falso, "WEB-25163", "Outros ajustes - Contatos", "antiga")
-            a = agrupamento(pasta, ("Contatos", "Listar contatos", "aaa1111"), ("Tarefas", "Abrir modal de tarefa", "bbb2222"))
-            saida = rodar_outros(a, MATERIAL, gravar=False)
-            self.assertEqual(falso.escritas(), [])
-        self.assertIn("WEB-25163: Outros ajustes - Contatos (1 itens)", saida)
-        self.assertIn("criar: Outros ajustes - Tarefas (1 itens)", saida)
-
-    def test_valor_do_campo_obrigatorio_fora_da_lista_sai_com_4_sem_criar(self):
-        with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
-            campo = next(f for f in falso.projetos["WEB"]["project"]["fields"] if f["name"] == "Aplicação")
-            campo["options"] = [o for o in campo["options"] if o["name"] != "WEB"]
-            a = agrupamento(pasta, ("Tarefas", "Abrir modal de tarefa", "bbb2222"))
-            with contextlib.redirect_stdout(io.StringIO()):
-                codigo, erro = saida_de(preparar.outros, a, MATERIAL[1:], True, PULADO)
-            self.assertEqual(falso.escritas(), [])
-        self.assertEqual(codigo, 4)
-        self.assertIn("Aplicação do projeto WEB não tem o valor WEB", erro)
-
-    def test_sem_o_valor_da_versao_nem_busca(self):
-        with tempfile.TemporaryDirectory() as pasta, EngageFalso() as falso:
-            a = agrupamento(pasta, ("Contatos", "Listar contatos", "aaa1111"), ("Tarefas", "Abrir modal de tarefa", "bbb2222"))
-            rodar_outros(a, MATERIAL, gravar=False, tem_valor=False)
-            self.assertFalse([c for c in falso.chamadas if c[1].endswith("/issues")])
 
 
 class TicketsCitadosNoCodigo(unittest.TestCase):
@@ -610,18 +517,6 @@ class QuemEntraNoPlano(ComClones):
         self.assertIn("    código no ramo de teste, ainda sem tag (1): DEL-705\n", saida)
         self.assertIn("    código já saiu em hotfix, sem commit novo (1): v26.4.016.1: DEL-704\n", saida)
 
-    def test_material_dos_outros_ajustes_nao_repete_o_que_saiu_em_hotfix(self):
-        self.falso.buscas["WEB"] = []
-        self.commit(self.crm, "fix: sem ticket, saiu no hotfix")
-        self.git(self.crm, "branch", "-f", "alpha-local")
-        self.git(self.crm, "checkout", "-q", "-b", "hotfix/v26.4.016.1", "v26.4.016")
-        self.git(self.crm, "cherry-pick", "-x", "--allow-empty", "alpha-local")
-        self.git(self.crm, "tag", "v26.4.016.1")
-        self.git(self.crm, "checkout", "-q", "alpha-local")
-        self.commit(self.crm, "fix: sem ticket, novo")
-        saida, _ = self.plano("--outros-material")
-        self.assertEqual([c["assunto"] for c in json.loads(saida)], ["fix: sem ticket, novo"])
-
     def test_sobra_com_commit_ja_na_ultima_tag_nao_troca_de_versao(self):
         self.falso.buscas["WEB"] = []
         self.servico_com_a_tag_da_anterior("DEL-187 fix: já publicado")
@@ -860,15 +755,6 @@ class CitadoOuMexido(ComClones):
         saida, _ = self.plano()
         self.assertIn(f"    só citado (1): nectarcrm: DEL-2594 (como WEB-31099, commit {self.shas(self.crm)})\n", saida)
 
-    def test_material_leva_o_commit_que_so_menciona_outro_ticket(self):
-        self.falso.buscas["WEB"] = []
-        self.commit(self.crm, "fix: lista em branco\n\nVem do DEL-820.")
-        self.commit(self.crm, "fix: com item\n\n- DEL-821: filtro")
-        self.commit(self.crm, "fix(WEB-822): com ticket")
-        saida, _ = self.plano("--outros-material")
-        self.assertEqual([c["assunto"] for c in json.loads(saida)], ["fix: lista em branco"])
-
-
 class VersaoQueNaoTroca(ComClones):
     def setUp(self):
         super().setUp()
@@ -915,7 +801,6 @@ class VersaoQueNaoTroca(ComClones):
 
 
 BUILD_CRM, BUILD_BI, BUILD_IA = "NectarCrm_Qa_DeployToQa2OnDocker", "NectarBiService_DockerImage", "Resources_NectarAi_Pipeline"
-ID_COMMIT_FEITO_WEB = "6b231391d2de693f938cc64e"
 
 
 class AmbienteDeTeste(ComClones):
@@ -924,26 +809,8 @@ class AmbienteDeTeste(ComClones):
         self.falso.buscas["WEB"] = []
         self.tc = self.falso.teamcity
 
-    def ponta(self, repo, *args):
-        return subprocess.run(["git", "-C", repo, "rev-parse", *args, "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-
-    def sha(self, repo, mensagem):
-        self.commit(repo, mensagem)
-        return self.ponta(repo, "--short")
-
-    def agrupar(self, *secoes):
-        return ("--outros", agrupamento(self.pasta, *secoes).outros)
-
-    def criar_versao(self):
-        for k in ("WEB", "PID"):
-            self.falso._campo(k, "Versão")["options"].append({"id": f"v017-{k}", "name": "v26.4.017", "color": None})
-
-    def existente(self, chave, titulo, estado):
-        self.falso.buscas["WEB"].append({"key": chave, "title": titulo, "state": {"name": estado},
-                                         "fieldValues": [{"name": "Versão", "value": "v26.4.017"}]})
-
-    def escritas_em(self, trecho):
-        return [c for c in self.falso.escritas() if trecho in c[1]]
+    def ponta(self, repo):
+        return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
 
     def test_plano_mostra_a_revisao_o_que_falta_e_o_que_a_ultima_build_fez(self):
         no_engage(self.falso, "WEB-701", "Novo")
@@ -959,7 +826,6 @@ class AmbienteDeTeste(ComClones):
                       "build alpha-2 falhou em 24/12 10:02: Snapshot dependency failed\n"
                       "    tickets da versão com commit fora (1): WEB-702\n", saida)
         self.assertIn("Entram (2):", saida)
-        self.assertNotIn("Avisar Ariane", saida)
         self.assertTrue(all(p.get_method() == "GET" for p in self.tc.pedidos))
 
     def test_deploy_da_alpha_em_outro_ambiente_nao_conta(self):
@@ -975,165 +841,20 @@ class AmbienteDeTeste(ComClones):
         saida, _ = self.plano()
         self.assertIn("  nectarcrm: NÃO CONFERIDO: a build alpha-1 publicou a imagem v26.4.015, não a ponta de alpha\n", saida)
 
-    def test_cada_ticket_vai_para_apto_so_com_todos_os_commits_na_build(self):
-        dentro = self.sha(self.crm, "fix: dentro")
-        self.tc.build(BUILD_CRM, "alpha", self.ponta(self.crm), ambiente="")
-        fora = self.sha(self.crm, "fix: fora")
-        secoes = self.agrupar(("Contatos", "Listar contatos", dentro), ("Tarefas", "Abrir modal", fora))
-        saida, _ = self.rodar(*secoes)
-        criados = {c[3]["title"]: c[3]["stateId"] for c in self.escritas_em("projects/WEB/issues")}
-        self.assertEqual(criados, {"Outros ajustes - Contatos": ID_APTO_WEB, "Outros ajustes - Tarefas": ID_COMMIT_FEITO_WEB})
-        self.assertIn(f"criar: Outros ajustes - Tarefas (1 itens) [Commit feito]\n  falta na build: nectarcrm {fora} fix: fora\n", saida)
-        self.assertIn("Outros ajustes - Contatos (1 itens) [Apto para teste]\n", saida)
-
-    def test_ticket_com_um_commit_dentro_e_um_fora_espera_a_build(self):
-        dentro = self.sha(self.crm, "fix: dentro")
-        self.tc.build(BUILD_CRM, "alpha", self.ponta(self.crm), ambiente="")
-        fora = self.sha(self.crm, "fix: fora")
-        with open(os.path.join(self.pasta, "junto.json"), "w") as f:
-            json.dump({"tickets": [{"secoes": [{"nome": "Contatos", "itens": [{"testar": "Listar", "commits": [dentro, fora]}]}]}]}, f)
-        saida, _ = self.plano("--outros", f.name)
-        self.assertIn("(1 itens) [Commit feito]", saida)
-        self.assertNotIn(f"falta na build: nectarcrm {dentro}", saida)
-        self.assertIn(f"\n  Commits: nectarcrm {dentro} {fora}\n", saida)
-        self.assertIn("Esperando a build: Outros ajustes - Contatos. O organizador passa cada um para Apto para teste sozinho", saida)
-        self.assertNotIn("Avisar Ariane", saida)
-
-    def com_gente(self, motivo, *shas):
-        caminho = os.path.join(self.pasta, "gente.json")
-        with open(caminho, "w") as f:
-            json.dump({"tickets": [{"secoes": [{"nome": "Tarefas", "itens": [
-                {"testar": "Enviar campanha", "commits": list(shas), "gente": motivo}]}]}]}, f)
-        return "--outros", caminho
-
-    def descricao(self, chave):
-        return self.falso._detalhe(chave)["description"]
-
-    def test_quem_so_espera_a_build_nao_ganha_comentario_e_a_lista_nao_se_repete(self):
-        self.criar_versao()
-        self.tc.build(BUILD_CRM, "alpha", self.ponta(self.crm), ambiente="")
-        fora = self.sha(self.crm, "fix: fora")
-        self.existente("WEB-710", "Outros ajustes - Tarefas", "Apto para teste")
-        secoes = self.agrupar(("Tarefas", "Abrir modal", fora))
-        for esperado in ("[Apto para teste → Commit feito]", "[Commit feito]"):
-            saida, _ = self.rodar(*secoes)
-            self.assertIn(f"WEB-710: Outros ajustes - Tarefas (1 itens) {esperado}\n", saida)
-            self.assertIn("Esperando a build: WEB-710.", saida)
-            self.assertNotIn("Avisar Ariane", saida)
-            self.assertTrue(self.descricao("WEB-710").endswith(f"- Abrir modal\n\nCommits: nectarcrm {fora}\n"))
-            self.assertEqual(self.descricao("WEB-710").count("Commits"), 1)
-        self.assertEqual(self.escritas_em("comments"), [])
-
-        self.tc.build(BUILD_CRM, "alpha", self.ponta(self.crm), ambiente="")
-        saida, _ = self.rodar(*secoes)
-        self.assertIn("[Commit feito → Apto para teste]", saida)
-        self.assertNotIn("Esperando a build", saida)
-
-    def test_lista_junta_os_commits_por_repo_sem_repetir(self):
-        bi, sha_bi = self.bi_com_commit()
-        um, dois = self.sha(self.crm, "fix: um"), self.sha(self.crm, "fix: dois")
-        caminho = os.path.join(self.pasta, "lista.json")
-        with open(caminho, "w") as f:
-            json.dump({"tickets": [{"secoes": [{"nome": "BI", "itens": [
-                {"testar": "Abrir painel", "commits": [um, sha_bi]}, {"testar": "Filtrar", "commits": [um, dois]}]}]}]}, f)
-        saida, _ = self.plano("--outros", caminho)
-        self.assertIn(f"\n  Commits: nectarcrm {um} {dois}; sparknectarbi {sha_bi}\n", saida)
-
-    def test_item_que_precisa_de_gente_avisa_uma_vez_por_motivo_e_marca_a_lista(self):
-        self.criar_versao()
-        dentro = self.sha(self.crm, "fix: dentro")
-        self.tc.build(BUILD_CRM, "alpha", self.ponta(self.crm), ambiente="")
-        self.existente("WEB-710", "Outros ajustes - Tarefas", "Commit feito")
-        pedido = self.com_gente(" exige MailCenter\nv26.3.009 ", dentro)
-        for _ in range(2):
-            saida, erro = self.rodar(*pedido)
-            self.assertIn("WEB-710: Outros ajustes - Tarefas (1 itens) [Commit feito]\n", saida)
-            self.assertIn("\nAvisar Ariane: precisa liberar para teste à mão (1 em Commit feito)\n"
-                          "  Outros ajustes - Tarefas: https://engage.nectarcrm.com.br/admin/tracker/issues?issue=WEB-710\n"
-                          "    motivo: exige MailCenter v26.3.009\n"
-                          "  Conferido isso, passe o ticket para Apto para teste no Engage\n", saida)
-            self.assertNotIn("Esperando a build", saida)
-        self.assertNotIn("ENGAGE_TOKEN_BOT", erro)
-        self.assertTrue(self.descricao("WEB-710").endswith(
-            f"\n\nLiberação manual: exige MailCenter v26.3.009\n\nCommits (liberação manual): nectarcrm {dentro}\n"))
-        comentarios = [c[3]["body"] for c in self.escritas_em("issues/WEB-710/comments")]
-        self.assertEqual(comentarios, ["@ariane.casas precisa liberar para teste à mão: exige MailCenter v26.3.009"])
-        self.assertEqual(self.falso.tokens["issues/WEB-710/comments"], "Bearer token-do-bot")
-        self.assertEqual(self.falso.tokens["issues/WEB-710"], "Bearer token-de-teste")
-        self.rodar(*self.com_gente("exige outra coisa", dentro))
-        self.assertEqual(len(self.escritas_em("issues/WEB-710/comments")), 2)
-
-    def test_liberado_a_mao_fica_em_apto_ate_o_motivo_ou_a_build_mudar(self):
-        self.criar_versao()
-        dentro = self.sha(self.crm, "fix: dentro")
-        self.tc.build(BUILD_CRM, "alpha", self.ponta(self.crm), ambiente="")
-        self.existente("WEB-710", "Outros ajustes - Tarefas", "Apto para teste")
-        for motivo, esperado in (("exige A", "[Apto para teste]"), ("exige A", "[Apto para teste]"),
-                                 ("exige B", "[Apto para teste → Commit feito]")):
-            saida, _ = self.rodar(*self.com_gente(motivo, dentro))
-            self.assertIn(f"(1 itens) {esperado}\n", saida)
-            self.assertEqual("Avisar Ariane" in saida, motivo == "exige B")
-        fora = self.sha(self.crm, "fix: fora")
-        self.falso._detalhe("WEB-710")["state"] = self.falso.buscas["WEB"][-1]["state"] = {"name": "Apto para teste"}
-        saida, _ = self.rodar(*self.com_gente("exige B", dentro, fora))
-        self.assertIn("[Apto para teste → Commit feito]", saida)
-        self.assertIn(f"    motivo: exige B\n    falta na build: nectarcrm {fora} fix: fora\n", saida)
-
-    def test_gente_sem_motivo_e_recusado(self):
-        sha = self.sha(self.crm, "fix: algo")
-        for vazio in ("", "  ", None, True):
-            codigo, erro = saida_de(lambda: preparar.outros(argparse.Namespace(outros=self.com_gente(vazio, sha)[1], versao="v26.4.017"),
-                                                            [{"repo": "nectarcrm", "sha": sha, "assunto": "fix: algo"}], False, PULADO))
-            self.assertEqual(codigo, 2)
-            self.assertIn('"gente" sem o motivo (item: Enviar campanha)', erro)
-
-    def test_sem_token_do_bot_comenta_e_diz_que_nao_notifica(self):
-        fora = self.sha(self.crm, "fix: fora")
-        with mock.patch.dict("engage_falso.AMBIENTE", {"ENGAGE_TOKEN_BOT": ""}):
-            _, erro = self.rodar(*self.com_gente("exige MailCenter", fora))
-        self.assertIn("sem ENGAGE_TOKEN_BOT", erro)
-        self.assertEqual(self.falso.tokens["issues/WEB-9002/comments"], "Bearer token-de-teste")
-
-    def test_ticket_em_qualquer_outro_estado_nao_tem_o_estado_mexido(self):
-        self.criar_versao()
-        fora = self.sha(self.crm, "fix: fora")
-        for estado in ("Em teste", "Aprovado", "Reprovado", "Aguardando resposta"):
-            self.falso.buscas["WEB"] = []
-            self.falso.detalhes.pop("WEB-711", None)
-            self.existente("WEB-711", "Outros ajustes - Tarefas", estado)
-            saida, _ = self.rodar(*self.agrupar(("Tarefas", "Abrir modal", fora)))
-            self.assertIn(f"(1 itens) [{estado}]\n  falta na build:", saida)
-            self.assertNotIn("Esperando a build", saida)
-            saida, _ = self.rodar(*self.com_gente("exige MailCenter", fora))
-            self.assertNotIn("Avisar Ariane", saida)
-            self.assertEqual(self.falso._detalhe("WEB-711")["state"]["name"], estado)
-        self.assertEqual(self.escritas_em("comments"), [])
-
-    def test_estado_trocado_por_outra_pessoa_no_meio_tempo_fica(self):
-        self.criar_versao()
-        fora = self.sha(self.crm, "fix: fora")
-        self.existente("WEB-712", "Outros ajustes - Tarefas", "Apto para teste")
-        self.falso._detalhe("WEB-712")["state"] = {"name": "Em teste"}
-        saida, _ = self.rodar(*self.agrupar(("Tarefas", "Abrir modal", fora)))
-        self.assertIn("WEB-712: saiu de Apto para teste nesse meio-tempo; estado não mexido", saida)
-        self.assertEqual(self.falso._detalhe("WEB-712")["state"]["name"], "Em teste")
-        self.assertEqual(self.escritas_em("comments"), [])
-
-    def test_teamcity_fora_do_ar_ou_recusando_nao_vira_apto_nem_trava(self):
-        sha = self.sha(self.crm, "fix: algo")
+    def test_teamcity_fora_do_ar_ou_recusando_nao_trava(self):
+        self.commit(self.crm, "fix: algo")
         self.tc.build(BUILD_CRM, "alpha", self.ponta(self.crm), ambiente="")
         for falha, motivo in ((erro_http("x", 401, {}), "TeamCity respondeu HTTP 401"),
                               (urllib.error.URLError("sem rede"), "TeamCity não respondeu (sem rede)"),
                               (TimeoutError(), "TeamCity não respondeu"),
                               (ValueError("Invalid header value b'Bearer token-do-teamcity'"), "TeamCity devolveu uma resposta que não dá para ler")):
             self.tc.erro = falha
-            saida, erro = self.plano(*self.agrupar(("Tarefas", "Abrir modal", sha)))
+            saida, erro = self.plano()
             self.assertIn(f"  nectarcrm: NÃO CONFERIDO: {motivo}\n", saida)
-            self.assertIn(f"[Commit feito]\n  falta na build: nectarcrm {sha} fix: algo (não conferido: {motivo})\n", saida)
             self.assertNotIn("token-do-teamcity", saida + erro)
         self.tc.erro = None
-        saida, _ = self.plano(*self.agrupar(("Tarefas", "Abrir modal", sha)))
-        self.assertIn("[Apto para teste]", saida)
+        saida, _ = self.plano()
+        self.assertIn("; nada falta\n", saida)
 
     def test_sem_token_do_teamcity_nao_confere(self):
         with mock.patch.dict("engage_falso.AMBIENTE", {"TEAMCITY_TOKEN": ""}):
@@ -1153,44 +874,28 @@ class AmbienteDeTeste(ComClones):
         bi = self.clone("sparknectarbi")
         self.commit(bi, "chore: antigo")
         self.git(bi, "tag", "v26.4.016")
-        return bi, self.sha(bi, "fix: no BI")
+        self.commit(bi, "fix: no BI")
+        return bi
 
-    def test_cada_commit_e_conferido_na_revisao_do_seu_repo(self):
-        bi, sha_bi = self.bi_com_commit()
+    def test_cada_repo_e_conferido_na_sua_revisao(self):
+        bi = self.bi_com_commit()
         self.tc.build(BUILD_CRM, "alpha", self.ponta(self.crm), ambiente="")
         self.tc.build(BUILD_BI, "alpha", self.ponta(bi))
-        sha_crm = self.sha(self.crm, "fix: no CRM")
-        saida, _ = self.plano(*self.agrupar(("BI", "Abrir painel", sha_bi), ("Tarefas", "Abrir modal", sha_crm)))
-        self.assertIn("Outros ajustes - BI (1 itens) [Apto para teste]", saida)
-        self.assertIn("Outros ajustes - Tarefas (1 itens) [Commit feito]", saida)
-        self.assertIn("; nada falta\n", saida)
+        self.commit(self.crm, "fix: no CRM")
+        saida, _ = self.plano()
+        self.assertRegex(saida, r"  nectarcrm: em \w+ \(build alpha-1, .*\); faltam 1 commit\(s\) de origin/alpha\n")
+        self.assertRegex(saida, r"  sparknectarbi: em \w+ \(build alpha-2, .*\); nada falta\n")
 
-    def test_repo_sem_build_mapeada_nao_vai_para_apto_e_a_variavel_pula_so_ele(self):
-        _, sha = self.bi_com_commit()
-        secoes = self.agrupar(("BI", "Abrir painel", sha))
-        saida, _ = self.plano(*secoes, bi="entra BI3 build=nenhuma")
+    def test_repo_sem_build_mapeada_nao_e_conferido_e_a_variavel_pula_so_ele(self):
+        self.bi_com_commit()
+        saida, _ = self.plano(bi="entra BI3 build=nenhuma")
         self.assertIn("  sparknectarbi: NÃO CONFERIDO: sem build de teste mapeada\n", saida)
-        self.assertIn("[Commit feito]", saida)
-        self.assertIn(f"    motivo: sparknectarbi sem build de teste para conferir ({sha})\n", saida)
-        self.assertIn(f"  Commits (liberação manual): sparknectarbi {sha}\n", saida)
-        saida, _ = self.plano(*secoes, bi="entra BI3 build=nenhuma", SEM_CONFERIR_AMBIENTE="sparknectarbi")
+        saida, _ = self.plano(bi="entra BI3 build=nenhuma", SEM_CONFERIR_AMBIENTE="sparknectarbi")
         self.assertIn("  sparknectarbi: NÃO CONFERIDO: conferência pulada (SEM_CONFERIR_AMBIENTE)\n", saida)
         self.assertIn("  nectarcrm: NÃO CONFERIDO: nenhuma build com sucesso", saida)
-        self.assertIn("[Apto para teste]", saida)
-        self.assertNotIn("Commits", saida)
-
-    def test_repo_com_build_propria_no_conf_so_pede_gente_enquanto_falta_commit(self):
-        bi, sha = self.bi_com_commit()
-        secoes = self.agrupar(("BI", "Abrir painel", sha))
-        saida, _ = self.plano(*secoes, bi="entra BI3 build=Outra_Build")
-        self.assertIn(f"    motivo: sparknectarbi sem build de teste para conferir ({sha})\n", saida)
-        self.tc.build("Outra_Build", "alpha", self.ponta(bi))
-        saida, _ = self.plano(*secoes, bi="entra BI3 build=Outra_Build")
-        self.assertIn("(1 itens) [Apto para teste]\n", saida)
-        self.assertNotIn("Avisar Ariane", saida)
 
     def test_build_do_conf_troca_a_padrao_e_nao_entra_no_rotulo(self):
-        bi, _ = self.bi_com_commit()
+        bi = self.bi_com_commit()
         self.tc.build("Outra_Build", "alpha", self.ponta(bi))
         saida, _ = self.plano(bi="entra BI3 build=Outra_Build")
         self.assertIn(f"  sparknectarbi: em {self.ponta(bi)[:10]} (build alpha-1,", saida)
@@ -1210,12 +915,6 @@ class AmbienteDeTeste(ComClones):
         self.tc.build(BUILD_IA, "ai-v2026.2.026.101", self.ponta(ai), deploy_ambiente="auto")
         saida, _ = self.plano(nectar_ai=TAG_PROPRIA_NO_CONF)
         self.assertIn("(build ai-v2026.2.026.101-3, 24/12 10:03); nada falta\n", saida)
-
-    def test_material_leva_tudo_e_nao_le_o_teamcity(self):
-        fora = self.sha(self.crm, "fix: fora")
-        saida, _ = self.plano("--outros-material")
-        self.assertEqual([c["sha"] for c in json.loads(saida)], [fora])
-        self.assertEqual(self.tc.pedidos, [])
 
 
 if __name__ == "__main__":
