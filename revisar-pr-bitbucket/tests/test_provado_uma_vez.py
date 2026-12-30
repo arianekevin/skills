@@ -1,4 +1,4 @@
-import contextlib, datetime, io, json, pathlib, sys, tempfile, unittest
+import contextlib, datetime, io, json, os, pathlib, sys, tempfile, time, unittest
 from unittest import mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "skills" / "revisar-pr-bitbucket" / "scripts"
@@ -55,7 +55,9 @@ class ProvenOnceTest(unittest.TestCase):
         self.reviews.append(self.commit)
         folder, name = (cron.VQUEUE, "aprovado.md") if self.verdict == "aprovado" else (cron.WORK, "achados.md")
         (folder / PR).mkdir(parents=True, exist_ok=True)
-        (folder / PR / name).write_text("## PR\nok\n")
+        written = folder / PR / name
+        written.write_text("## PR\nok\n")
+        os.utime(written, ns=(time.time_ns(),) * 2)
         return 0
 
     def rounds(self, n):
