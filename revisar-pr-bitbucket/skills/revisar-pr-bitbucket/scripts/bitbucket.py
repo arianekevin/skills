@@ -298,14 +298,14 @@ def rework_one(tracker, t, head, text, target):
 
 def ticket_rework(base, pr):
     target = os.environ.get("REVISOR_TICKET_REWORK")
-    projects = {p.strip() for p in os.environ.get("REVISOR_TICKET_PROJETOS", "").split(",") if p.strip()}
+    projects = {porta_tracker.projeto_atual(p.strip()) for p in os.environ.get("REVISOR_TICKET_PROJETOS", "").split(",") if p.strip()}
     if not (target and projects):
         return
     st, d = call("GET", f"{base}/{pr}")
     if st != 200:
         return
-    ids = sorted({t for t in re.findall(r"\b([A-Z][A-Z0-9]+-\d+)\b", d["source"]["branch"]["name"] + " " + d["title"])
-                  if t.split("-")[0] in projects})
+    ids = sorted(t for t in porta_tracker.tickets_em(d["source"]["branch"]["name"] + " " + d["title"])
+                 if t.split("-")[0] in projects)
     if not ids:
         return
     try:
@@ -416,7 +416,7 @@ def main():
         mine = changed_files(dest, src)
         if mine is None:
             sys.exit(f"branch origin/{src} ou origin/{dest} ausente no clone: rode git fetch origin --prune")
-        greps = [g.lower() for g in a.grep]
+        greps = [(g, [c.lower() for c in porta_tracker.chaves_equivalentes(g)]) for g in a.grep]
         hits, missing = 0, []
         for p in open_prs(base, dest):
             if str(p["id"]) == str(a.pr):
@@ -429,7 +429,7 @@ def main():
             cited = []
             if greps:
                 text = (p["title"] + "\n" + (git("log", "--format=%B", f"origin/{dest}..origin/{branch}") or "")).lower()
-                cited = [g for g in a.grep if g.lower() in text]
+                cited = [g for g, keys in greps if any(k in text for k in keys)]
             if common or cited:
                 hits += 1
                 parts = []

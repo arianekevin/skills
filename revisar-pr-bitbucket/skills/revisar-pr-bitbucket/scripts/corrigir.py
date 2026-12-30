@@ -72,6 +72,7 @@ import bitbucket
 import clone
 import grupo
 import passos
+import porta_tracker
 import prioridade
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -89,7 +90,6 @@ TIMEOUT = int(os.environ.get("CORRETOR_TIMEOUT", "40")) * 60
 VERIFY = os.environ.get("CORRETOR_VERIFICAR")
 FIXER_TOKEN = os.environ.get("CORRETOR_BITBUCKET_TOKEN")
 SUITE = os.environ.get("CORRETOR_SUITE")
-TICKET = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
 SECRET = re.compile(r"TOKEN|SECRET|PASSWORD|BITBUCKET_|YOUTRACK_|TEAMCITY_")
 
 HEAD = "Rodada automática, sem ninguém acompanhando: não pergunte nada. "
@@ -120,8 +120,10 @@ def author(pr, branch):
     o revisor julga às cegas e lê a descrição depois, como alegação."""
     where = f"a descrição do PR (`bitbucket.py describe {pr}`)"
     if branch.startswith(AGENT_BRANCH):
-        diag = BUGFIX / "trabalho" / branch[len(AGENT_BRANCH):]
-        if diag.is_dir():
+        names = [branch[len(AGENT_BRANCH):]]
+        names += [c for c in porta_tracker.chaves_equivalentes(names[0]) if c not in names]
+        diag = next((d for n in names if (d := BUGFIX / "trabalho" / n).is_dir()), None)
+        if diag:
             where += f" e o trabalho do agente de bugfix em {diag} (diagnostico.json, plano.md, tentativas/*/sessao.log)"
     return (f" O que o autor já sabe está em {where}: causa que ele achou, o que tentou e descartou. Use para não "
             "repetir caminho descartado; não é evidência — o que vale é o código.")
@@ -298,7 +300,7 @@ def pr_tickets(pr):
         try:
             st, d = bitbucket.call("GET", f"{bitbucket.resolve_repo(None)}/pullrequests/{pr}",
                                    params={"fields": "title,source.branch.name"})
-            _pr_tickets[pr] = TICKET.findall(d["source"]["branch"]["name"] + " " + (d.get("title") or "")) if st == 200 else []
+            _pr_tickets[pr] = porta_tracker.tickets_em(d["source"]["branch"]["name"] + " " + (d.get("title") or "")) if st == 200 else []
         except Exception:
             _pr_tickets[pr] = []
     return _pr_tickets[pr]
@@ -338,7 +340,7 @@ def reopen(base, pr, d):
 
 
 def tickets(d, issues):
-    ids = set(TICKET.findall(d["source"]["branch"]["name"] + " " + d["title"]))
+    ids = porta_tracker.tickets_em(d["source"]["branch"]["name"] + " " + d["title"])
     missing = [i for i in ids if not (issues / f"{i}.json").exists()]
     if missing:
         subprocess.run([sys.executable, str(HERE / "youtrack.py"), "--ids", *missing, "--out", str(issues)],

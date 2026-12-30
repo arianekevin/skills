@@ -70,7 +70,8 @@ Link da lista de PRs do Bitbucket: leia destino (`at=`) e autor do link e use `l
 
 Para cada ticket, ache o código:
 - Branch do PR → `git diff $(git merge-base origin/<destino> origin/<branch>) origin/<branch>`, com o destino real do PR.
-- Sem branch: o commit citado no ticket (`git log --all --grep=<ID>`), neste e nos outros repos do projeto. Commit já dentro da branch de destino = **sem PR**: revise com `git show` e avise.
+- O projeto WEB do Engage agora é NEC, com a mesma numeração: `WEB-123` e `NEC-123` são o mesmo ticket. Branch, PR e commit antigos continuam `WEB-`; procure pelas duas siglas.
+- Sem branch: o commit citado no ticket (`git log --all --grep=<ID>`; em ticket NEC, também `--grep=WEB-<número>`), neste e nos outros repos do projeto. Commit já dentro da branch de destino = **sem PR**: revise com `git show` e avise.
 - Branches empilhadas (`git merge-base --is-ancestor origin/A origin/B`): revise cada uma pelo incremento (`git diff origin/A origin/B`) e registre a ordem de merge.
 - PR de branch agregadora (`qa`, `release`…): tire os tickets das mensagens de commit, baixe com `youtrack.py --ids` e revise commit a commit, conferindo o estado final na branch. Um comentário só no PR, com uma linha por ticket.
 - PR sem ticket: a pergunta 1 vira "faz o que a descrição do PR promete?".
@@ -158,7 +159,7 @@ Decisão de produto depende de quem trouxe o comportamento em dúvida (`git log`
 - **O PR introduz:** ⚠️ "Para produto confirmar: …", e o PR recebe request changes, salvo se a decisão já está registrada (abaixo).
 - **O PR só preserva o que já existia e a pergunta está no ticket:** não bloqueia. ℹ️ uma linha, "Para produto confirmar (não bloqueia): …", e o PR segue ✅ — comentado e aprovado.
 
-**Decisão registrada.** Quem decide é produto: o dono do produto, ou quem o ticket ou o ADR apontar como tendo decidido, inclusive "o usuário" da sessão que escreveu o PR. Conta como registrada a decisão com data, que diz o que foi escolhido, escrita no ticket, num comentário ou na descrição do PR, no corpo de um commit ou num ADR da branch (ex.: "Decisão do usuário em 2026-12-22 (WEB-31157): …"). Com ela, o comportamento decidido não é achado. Se outro texto do PR disser "a confirmar", vale o registro da decisão: ℹ️ uma linha apontando a contradição, sem bloquear. Continua ⚠️ quando ninguém decidiu: a pergunta segue sem resposta, ou o único apoio é a recomendação de um arquiteto ou agente ("recomendação", "sugestão", "proposta"), sem dizer que alguém escolheu. E também quando o PR vai além do que foi decidido: aí o achado é a parte que excede, não a decisão.
+**Decisão registrada.** Quem decide é produto: o dono do produto, ou quem o ticket ou o ADR apontar como tendo decidido, inclusive "o usuário" da sessão que escreveu o PR. Conta como registrada a decisão com data, que diz o que foi escolhido, escrita no ticket, num comentário ou na descrição do PR, no corpo de um commit ou num ADR da branch (ex.: "Decisão do usuário em 2026-12-22 (NEC-31157): …"). Com ela, o comportamento decidido não é achado. Se outro texto do PR disser "a confirmar", vale o registro da decisão: ℹ️ uma linha apontando a contradição, sem bloquear. Continua ⚠️ quando ninguém decidiu: a pergunta segue sem resposta, ou o único apoio é a recomendação de um arquiteto ou agente ("recomendação", "sugestão", "proposta"), sem dizer que alguém escolheu. E também quando o PR vai além do que foi decidido: aí o achado é a parte que excede, não a decisão.
 
 ## Passo 5 — Aplicar no Bitbucket
 
@@ -182,7 +183,7 @@ Entrega final: tabela ticket | PR (link) | veredito | ação aplicada (comentado
 ### Registro do veredito
 Só quando o pedido indicar um arquivo de registro. Uma linha JSON por PR revisado (pulado não entra), no fim da revisão, valha o modo que for:
 ```json
-{"pr": 123, "commit": "<hash curto revisado>", "tickets": ["WEB-1234"], "veredito": "aprovado | ajuste | inconclusivo", "categorias": ["..."],
+{"pr": 123, "commit": "<hash curto revisado>", "tickets": ["NEC-1234"], "veredito": "aprovado | ajuste | inconclusivo", "categorias": ["..."],
  "depende_de": [], "portas_abertas": [], "notas": {"seguranca": {"n": 10, "porque": "..."}, "risco": {"n": 7, "porque": "..."}, "ticket": {"n": 9, "porque": "..."}}}
 ```
 `depende_de` (opcional): partes da correção do ticket que estão fora deste PR, em outro repositório ou em outro PR, sem as quais quem testar o ticket ainda vê o problema. Uma entrada por parte: `{"repo": "<repositório>", "ref": "<commit, branch ou PR, se o ticket ou o PR disser>", "o_que": "<uma linha>"}`. Só entra o que impede o teste do ticket: coisa opcional, limpeza de dado inofensivo ou melhoria futura não entra (cabe no texto do veredito), porque quem consome o registro pode segurar o ticket por dependência. Lista vazia ou ausente quando o PR fecha sozinho. Não é achado: o PR segue no veredito que tiver; quem consome o registro decide o que fazer com o ticket.

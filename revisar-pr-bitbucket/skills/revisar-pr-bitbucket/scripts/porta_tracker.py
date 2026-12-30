@@ -1,10 +1,33 @@
 import datetime, json, os, pathlib, re, sys
 
 COMUM_PADRAO = "~/esteira/comum"
+CHAVE = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
+RENOMEADOS = {"WEB": "NEC"}
 
 
 class SemPorta(RuntimeError):
     pass
+
+
+def projeto_atual(projeto):
+    return RENOMEADOS.get(projeto, projeto)
+
+
+def chave_atual(chave):
+    projeto, hifen, numero = chave.partition("-")
+    return projeto_atual(projeto) + hifen + numero
+
+
+def chaves_equivalentes(chave):
+    if not CHAVE.fullmatch(chave):
+        return [chave]
+    projeto, hifen, numero = chave_atual(chave).partition("-")
+    antigos = [velho for velho, novo in RENOMEADOS.items() if novo == projeto]
+    return [p + hifen + numero for p in (projeto, *antigos)]
+
+
+def tickets_em(texto):
+    return list(dict.fromkeys(chave_atual(c) for c in CHAVE.findall(texto)))
 
 
 def comum():

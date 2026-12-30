@@ -363,7 +363,7 @@ def to_review():
                                cwd=CLONE, capture_output=True, text=True)
             # PR do agente de bugfix vai para o fim da fila: o de dev passa na frente
             (agent if branch.startswith(AGENT_BRANCH) else prs)[parts[0]] = h.stdout.strip() if h.returncode == 0 else "?"
-            tickets[parts[0]] = TICKET.findall(line)
+            tickets[parts[0]] = porta_tracker.tickets_em(line)
     queue = {**prs, **agent}
     order = sorted(queue, key=lambda pr: prioridade.tickets_rank(tickets.get(pr) or []))
     return {pr: queue[pr] for pr in order}
@@ -457,7 +457,6 @@ CALIBRATE = ("Calibração da régua, sem ninguém acompanhando: não pergunte n
              "Escreva o relatório final em português.")
 
 
-TICKET = __import__("re").compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
 SWEEP_HOURS = int(os.environ.get("REVISOR_VARRER_HORAS", "24"))
 
 
@@ -479,7 +478,7 @@ def sweep(apply):
     found = 0
     for p in bitbucket.open_prs(base, DEST):
         pr, branch = str(p["id"]), p["source"]["branch"]["name"]
-        tickets = list(dict.fromkeys(TICKET.findall(f"{branch} {p['title']}")))
+        tickets = porta_tracker.tickets_em(f"{branch} {p['title']}")
         if not tickets:
             continue
         info = {t: resolved(t) for t in tickets}

@@ -15,7 +15,9 @@ except ImportError:
 
 import bitbucket, porta_tracker, prioridade
 
+ESTADOS_NEC = [("Novo", "aberto"), ("Em teste", "em_andamento"), ("Reprovado", "aberto"), ("Finalizado", "resolvido")]
 CENARIO = {
+    "projetos": [{"chave": "NEC", "nome": "Nectar", "espelhado": True, "estados": ESTADOS_NEC, "campos": []}],
     "usuarios": [{"apelido": "ana.teste", "nome": "Ana Teste", "papel": "editor"}],
     "tickets": [
         {"chave": "ETE-1", "titulo": "Botão salvar some", "estado": "Em teste", "prioridade": "critica",
@@ -30,7 +32,7 @@ CENARIO = {
         {"chave": "ETE-2", "titulo": "Já entregue", "estado": "Finalizado", "prioridade": "normal"},
         {"chave": "ETE-3", "titulo": "Na versão", "estado": "Novo", "prioridade": "alta",
          "campos": {"Solicitante": ["NectarCRM"], "Versão": "v26.4.100"}},
-        {"chave": "WEB-5", "titulo": "Espelho", "estado": "Novo", "prioridade": "baixa"},
+        {"chave": "NEC-5", "titulo": "Espelho", "estado": "Novo", "prioridade": "baixa"},
     ],
 }
 
@@ -45,12 +47,13 @@ class ComSimulador(unittest.TestCase):
 
     def setUp(self):
         self.sim = Simulador(json.loads(json.dumps(CENARIO))).subir()
+        self.sim.estado.issues["WEB-5"] = self.sim.estado.issues["NEC-5"]
         self.addCleanup(self.sim.derrubar)
         self.pasta = pathlib.Path(tempfile.mkdtemp(prefix="revisor-porta-teste-"))
         self.addCleanup(shutil.rmtree, self.pasta, True)
         conf = self.pasta / "tracker.conf"
-        conf.write_text('padrao = "youtrack"\n[prefixos]\nETE = "engage"\nWEB = "engage"\n'
-                        '[youtrack]\nvirados = ["ETE", "WEB"]\n'
+        conf.write_text('padrao = "youtrack"\n[prefixos]\nETE = "engage"\nWEB = "engage"\nNEC = "engage"\n'
+                        '[youtrack]\nvirados = ["ETE", "WEB", "NEC"]\n'
                         '[engage]\nlink_ticket = "/admin/tracker/issues?issue={chave}"\n')
         valores = {"bot": TOKEN_BOT, "ari": TOKEN_ARI, "member": TOKEN_MEMBER}
         linhas = [f"ENGAGE_URL={self.sim.url}"] + [f"{k}={valores[v]}" for k, v in self.tokens.items()]
@@ -133,6 +136,13 @@ class Leitura(ComSimulador):
                            env=self.env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue((out / "ETE-3.json").exists())
+
+
+    def test_chave_antiga_e_nova_leem_o_mesmo_ticket(self):
+        r, out = self.baixar("WEB-5", "NEC-5")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lidos = [json.loads((out / f"{chave}.json").read_text())["idReadable"] for chave in ("WEB-5", "NEC-5")]
+        self.assertEqual(lidos, ["NEC-5", "NEC-5"])
 
 
 class Prioridade(ComSimulador):
@@ -221,10 +231,19 @@ class RetrabalhoComBot(Retrabalho):
 
     def test_espelhado_vira_pulado_sem_escrever(self):
         out = self.rodar("WEB")
-        self.assertIn("ticket WEB-5: PULADO ProjetoEspelhado", out)
+        self.assertIn("ticket NEC-5: PULADO ProjetoEspelhado", out)
         self.assertEqual(self.escritas(), [])
         self.assertEqual([(p["ticket"], p["decisao"], p["erro"], p["origem"]) for p in self.pulados()],
-                         [("WEB-5", "retrabalho", "ProjetoEspelhado", "revisor")])
+                         [("NEC-5", "retrabalho", "ProjetoEspelhado", "revisor")])
+
+    def test_projeto_configurado_pela_sigla_nova_acha_o_pr_com_a_antiga(self):
+        self.assertIn("ticket NEC-5: PULADO ProjetoEspelhado", self.rodar("NEC"))
+
+    def test_pr_com_as_duas_siglas_e_um_ticket_so(self):
+        with mock.patch.dict(PR, title="NEC-5 WEB-5 corrige salvar"):
+            out = self.rodar("WEB,NEC")
+        self.assertEqual(out.count("ticket "), 1, out)
+        self.assertIn("ticket NEC-5: ", out)
 
     def test_pulado_nao_repete_no_registro(self):
         self.rodar("WEB")
