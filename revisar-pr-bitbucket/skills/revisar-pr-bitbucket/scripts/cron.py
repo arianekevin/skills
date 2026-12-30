@@ -614,8 +614,10 @@ def main():
              if ((URGENT or ONLY or REDO) and pr not in before)
              or (before.get(pr) == s["commit"] and not changed_since(base, pr, s["desde"]))}
     blocked = [pr for pr in before if state.get(pr, {}).get("tentativas", 0) >= TENTATIVAS]
-    waiting = [pr for pr in before if TRIAGE and pr not in blocked and pr not in flags and pr not in vetted
+    waiting = [pr for pr in before if TRIAGE and pr not in blocked and pr not in flags and not (pr in vetted and pr in REDO)
                and (in_correction(base, pr, before[pr]) or HANDOFF and in_validation(base, pr, before[pr]))]
+    for pr in [pr for pr in waiting if pr in vetted and not (WORK / pr / "marca.json").exists()]:
+        validator(pr)
     for pr in [pr for pr in before if pr not in blocked and pr not in waiting]:
         if not URGENT and hold(pr, conflicts(before[pr]), before[pr]):
             del before[pr]
