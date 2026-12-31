@@ -421,6 +421,8 @@ def correct(base, pr, dry, only_resolved=False):
         prev = f" Sua resposta anterior: {work}/resposta.md." if (work / "resposta.md").exists() else ""
         before = (work / "resposta.md").stat().st_mtime if prev else 0
         end = session(CORRETOR, ASK_FIX.format(v=v, prev=prev, **fmt), tree, safe, DIR / "rodadas" / f"{stamp}-corretor-{pr}-{v}.log")
+        if not hist.is_dir():
+            raise BranchAndou()
         if not (work / "resposta.md").exists() or (work / "resposta.md").stat().st_mtime <= before:
             log(f"#{pr}: volta {v}, corretor sem resposta ({end})")
             verdict = None
@@ -432,6 +434,8 @@ def correct(base, pr, dry, only_resolved=False):
         end = session(REVISOR, ASK_GATE.format(v=v, last=" — é a última volta" if v == VOLTAS else "", **fmt),
                       tree, {k: v for k, v in os.environ.items() if k not in ("CORRETOR_BITBUCKET_TOKEN", "YOUTRACK_WRITE_TOKEN", "YOUTRACK_TOKEN_BOT", "REVISOR_TICKET_PROJETOS")},
                       DIR / "rodadas" / f"{stamp}-portao-{pr}-{v}.log")
+        if not hist.is_dir():
+            raise BranchAndou()
         try:
             verdict = json.loads((work / "veredito.json").read_text())
             verdict["estado"] = str(verdict.get("estado", "")).strip().lower()
