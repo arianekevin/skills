@@ -18,7 +18,8 @@ mudam por variável: `ALPHA` (origin/alpha), `POM` (br.com.colmeia.crm/pom.xml),
 
 Leia **`PADROES.md`** (ao lado deste arquivo) antes de agir. Aqui pesa a escrita fora do
 repositório: invocar esta skill é o pedido para dar push **na tag** (e na branch do
-hotfix) que ela montar, e no commit de bump da principal na alpha — em mais nada.
+hotfix) que ela montar, no commit de bump da principal na alpha e no merge da `development`
+na `main` do talk depois da tag de versão — em mais nada.
 
 ```
 montar.sh montar    [--plano]                          # decide: preparar ou principal
@@ -348,7 +349,7 @@ tag do CRM não publica nada lá, então ele não a recebe.
 - O script acha a imagem da versão pela tag `ai-v` que cita a versão do CRM na mensagem. Tag feita
   à mão (`make release`) precisa citá-la, ou a linha não aparece no ticket de versão.
 
-## Talk (tag na development, depois PR para a main)
+## Talk (tag na development, depois merge na main)
 
 O talk é serviço como os outros: tag do CRM (ex.: `v26.4.015`), sem bump. Diferenças:
 
@@ -360,12 +361,18 @@ O talk é serviço como os outros: tag do CRM (ex.: `v26.4.015`), sem bump. Dife
 - A tag vai na ponta da `development` (`REPO=<clone do talk> montar.sh servico <tag-do-crm>`).
 - Depois da tag, abra o PR `development` → `main` pela API do Bitbucket (`POST /repositories/gitcolmeia/talk/pullrequests`,
   título `Merge development into main`, descrição com a versão e os tickets que entram, `close_source_branch: false`)
-  e devolva o link. A `main` recusa push direto (pre-receive); quem mergeia é quem acionou a skill. Não faça o merge.
+  e **faça o merge** pela API (`POST .../pullrequests/<id>/merge`, `merge_strategy: merge_commit`,
+  `close_source_branch: false`), sem perguntar. A `main` recusa push direto (pre-receive): só pelo PR. Devolva o link.
+- **Merge recusado por conflito:** veja se a `main` tem conteúdo próprio. Se a árvore dela é igual à de um commit
+  da `development` (o conflito vem só do histórico), traga a `main` para a `development` com um commit de merge
+  que mantém a árvore da `development`, dê push e mergeie o PR. Se a `main` tem mudança própria, não resolva:
+  mostre os arquivos a quem acionou.
 - Sem commit na `development` desde a última versão, o talk não é candidato.
 - Hotfix do talk segue a seção Hotfix, no clone do talk: `REPO=<clone do talk> ALPHA=origin/development montar.sh hotfix [--plano] [--base <tag>] <commit>...`.
   Os commits têm de estar na `development`. O número é o do CRM (`vYY.T.NNN.H`) e a tag `v26*` dispara produção só com
   os commits escolhidos sobre a base. Sem pom e sem promover insider/master. O commit já está na `development`, então o
-  PR `development` → `main` continua valendo para a `main` alcançar. Tag do talk fora do padrão `vYY.T.NNN` (como
+  PR `development` → `main` continua valendo para a `main` alcançar, mas o hotfix não o mergeia: levaria à `main`
+  o que não entrou nele. Tag do talk fora do padrão `vYY.T.NNN` (como
   `v26.4.8`) não conta como base: confira o "Base" do `--plano` e use `--base` se ele errar.
 
 ## Hotfix
