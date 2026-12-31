@@ -52,18 +52,15 @@ class ComSimulador(unittest.TestCase):
         self.pasta = pathlib.Path(tempfile.mkdtemp(prefix="revisor-porta-teste-"))
         self.addCleanup(shutil.rmtree, self.pasta, True)
         conf = self.pasta / "tracker.conf"
-        conf.write_text('padrao = "youtrack"\n[prefixos]\nETE = "engage"\nWEB = "engage"\nNEC = "engage"\n'
-                        '[youtrack]\nvirados = ["ETE", "WEB", "NEC"]\n'
+        conf.write_text('padrao = "engage"\n[prefixos]\nETE = "engage"\nWEB = "engage"\nNEC = "engage"\n'
                         '[engage]\nlink_ticket = "/admin/tracker/issues?issue={chave}"\n')
         valores = {"bot": TOKEN_BOT, "ari": TOKEN_ARI, "member": TOKEN_MEMBER}
         linhas = [f"ENGAGE_URL={self.sim.url}"] + [f"{k}={valores[v]}" for k, v in self.tokens.items()]
         (self.pasta / "env.engage").write_text("\n".join(linhas) + "\n")
-        (self.pasta / "env.youtrack").write_text("YOUTRACK_URL=http://127.0.0.1:9\n")
         self.env = {k: v for k, v in os.environ.items() if k not in AMBIENTE_REAL}
         self.env.update({"ESTEIRA_COMUM": str(COMUM), "ESTEIRA_TRACKER_CONF": str(conf),
                          "ESTEIRA_TRACKER_PESSOAS": str(COMUM / "config" / "pessoas.toml"),
                          "ESTEIRA_ENGAGE_ENV": str(self.pasta / "env.engage"),
-                         "ESTEIRA_YOUTRACK_ENV": str(self.pasta / "env.youtrack"),
                          "ESTEIRA_ESTADO": str(self.pasta / "estado"), "REVISOR_DIR": str(self.pasta / "revisor")})
         patcher = mock.patch.dict(os.environ, self.env, clear=True)
         patcher.start()
@@ -302,100 +299,78 @@ class RetrabalhoBotSemPapel(Retrabalho):
         self.assertEqual(self.escritas(), [])
 
 
-LOGIN_DO_TOKEN = {"Bearer token-leitura-ari": "ariane", "Bearer token-escrita-bot": "Claude_Bot"}
-TICKET_WES = {
-    "idReadable": "WES-10", "summary": "Tela de pedidos", "description": "passos", "created": 1765900000000,
-    "updated": 1765990000000, "resolved": None, "project": {"shortName": "WES"}, "tags": [],
-    "reporter": {"id": "1-1", "login": "ana.teste", "fullName": "Ana Teste"},
-    "customFields": [
-        {"name": "State", "$type": "StateIssueCustomField", "value": {"name": "Review", "isResolved": False}},
-        {"name": "Priority", "$type": "SingleEnumIssueCustomField", "value": {"name": "2 - Alta"}},
-        {"name": "Type", "$type": "SingleEnumIssueCustomField", "value": {"name": "Bug"}}],
-    "links": [],
+CENARIO_ETE10 = {
+    "usuarios": [{"apelido": "ana.teste", "nome": "Ana Teste", "papel": "editor"}],
+    "tickets": [
+        {"chave": "ETE-10", "titulo": "Tela de pedidos", "estado": "Em teste", "prioridade": "alta",
+         "comentarios": [
+             {"autor": "ana.teste", "quando": "-2h", "texto": "commit `1234abc` na branch"},
+             {"autor": "claudebot", "quando": "-1h",
+              "texto": "O PR #7 recebeu pedido de mudança na revisão automática: velho"}]},
+    ],
 }
-COMENTARIOS_WES = {"comments": [
-    {"id": "4-1", "text": "commit `1234abc` na branch", "created": 1765900001000, "deleted": False,
-     "author": {"id": "1-1", "login": "ana.teste", "fullName": "Ana Teste"}},
-    {"id": "4-2", "text": "O PR #7 recebeu pedido de mudança na revisão automática: velho", "created": 1765900002000,
-     "deleted": False, "author": {"id": "1-9", "login": "Claude_Bot", "fullName": "Claude Bot"}}]}
 
 
-def youtrack_falso(pedido):
-    m, c, f = pedido["metodo"], pedido["caminho"], (pedido["params"].get("fields") or [""])[0]
-    if c == "/api/users/me":
-        login = LOGIN_DO_TOKEN.get(pedido["autorizacao"])
-        return (200, {"id": "1-9" if login == "Claude_Bot" else "1-2", "login": login}) if login else (401, {})
-    if m == "GET" and c == "/api/issues/WES-10":
-        return 200, COMENTARIOS_WES if f.startswith("comments(") else TICKET_WES
-    if m == "POST" and c in ("/api/issues/WES-10/comments", "/api/issues/WES-10"):
-        return 200, {"id": "4-99", "customFields": []}
-    if m == "DELETE" and c.startswith("/api/issues/WES-10/comments/"):
-        return 200, {}
-    return 404, {"error": "Not Found"}
+class RotaPadraoEngage(ComSimulador):
+    tokens = {}
+    credenciais = {"ENGAGE_TOKEN_ARI": TOKEN_ARI}
 
-
-@unittest.skipIf(Simulador is None, f"esteira_comum não encontrado em {COMUM}")
-class RotaYoutrack(unittest.TestCase):
     def setUp(self):
-        sys.path.insert(0, str(COMUM / "tests"))
-        from apoio_tracker import ServidorGravado
-        self.servidor = ServidorGravado(youtrack_falso).__enter__()
-        self.addCleanup(self.servidor.__exit__)
-        self.pasta = pathlib.Path(tempfile.mkdtemp(prefix="revisor-porta-teste-"))
-        self.addCleanup(shutil.rmtree, self.pasta, True)
-        conf = self.pasta / "tracker.conf"
-        conf.write_text('padrao = "youtrack"\n[prefixos]\nETE = "engage"\n[youtrack]\nlogin_bot = "Claude_Bot"\n'
-                        'virados = ["ETE"]\n')
-        (self.pasta / "env.vazio").write_text("")
-        self.env = {k: v for k, v in os.environ.items() if k not in AMBIENTE_REAL}
-        self.env.update({"ESTEIRA_COMUM": str(COMUM), "ESTEIRA_TRACKER_CONF": str(conf),
-                         "ESTEIRA_TRACKER_PESSOAS": str(COMUM / "config" / "pessoas.toml"),
-                         "ESTEIRA_ENGAGE_ENV": str(self.pasta / "env.vazio"),
-                         "ESTEIRA_YOUTRACK_ENV": str(self.pasta / "env.vazio"),
-                         "ESTEIRA_ESTADO": str(self.pasta / "estado"), "REVISOR_DIR": str(self.pasta / "revisor"),
-                         "YOUTRACK_URL": self.servidor.url, "YOUTRACK_API_TOKEN": "token-leitura-ari",
-                         "REVISOR_TICKET_PROJETOS": "WES", "REVISOR_TICKET_REWORK": "Needs rework"})
-        patcher = mock.patch.dict(os.environ, self.env, clear=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        porta_tracker._abertos.clear()
-        self.addCleanup(porta_tracker._abertos.clear)
-
-    def escritas(self):
-        return [p for p in self.servidor.pedidos if p["metodo"] != "GET"]
+        super().setUp()
+        self.sim.derrubar()
+        self.sim = Simulador(json.loads(json.dumps(CENARIO_ETE10))).subir()
+        self.addCleanup(self.sim.derrubar)
+        (self.pasta / "tracker.conf").write_text('padrao = "engage"\n[engage]\nlogin_bot = "Claude_Bot"\n')
+        (self.pasta / "env.engage").write_text("")
+        self.env.update({"ENGAGE_URL": self.sim.url, **self.credenciais,
+                         "REVISOR_TICKET_PROJETOS": "ETE", "REVISOR_TICKET_REWORK": "Reprovado"})
+        os.environ.update(self.env)
 
     def rodar(self):
         saida = io.StringIO()
-        pr = {**PR, "title": "WES-10 corrige pedidos"}
+        pr = {**PR, "title": "ETE-10 corrige pedidos"}
         with mock.patch.object(bitbucket, "call", return_value=(200, pr)), \
                 mock.patch.object(bitbucket, "paginate", return_value=[{"content": {"raw": "achado"}}]), \
                 contextlib.redirect_stdout(saida):
             bitbucket.ticket_rework("empresa/repo/pullrequests", "7")
         return saida.getvalue()
 
-    def test_leitura_pelo_youtrack(self):
+
+class RotaPadraoEngageComBot(RotaPadraoEngage):
+    credenciais = {"ENGAGE_TOKEN_ARI": TOKEN_ARI, "ENGAGE_TOKEN_BOT": TOKEN_BOT}
+
+    def test_leitura_pela_rota_padrao(self):
         out = self.pasta / "issues"
-        r = subprocess.run([sys.executable, str(SCRIPTS / "youtrack.py"), "--ids", "WES-10", "--out", str(out)],
+        r = subprocess.run([sys.executable, str(SCRIPTS / "youtrack.py"), "--ids", "ETE-10", "--out", str(out)],
                            env=self.env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), "WES-10 | 2 - Alta | Review | PRs=- | commits=1234abc | Tela de pedidos")
-        self.assertEqual(json.loads((out / "WES-10.json").read_text())["tracker"], "youtrack")
+        self.assertEqual(r.stdout.strip(), "ETE-10 | 2 - Alta | Em teste | PRs=- | commits=1234abc | Tela de pedidos")
+        self.assertEqual(json.loads((out / "ETE-10.json").read_text())["tracker"], "engage")
         self.assertEqual(self.escritas(), [])
 
-    def test_escrita_sai_com_o_token_de_escrita_do_bot(self):
-        os.environ["YOUTRACK_WRITE_TOKEN"] = "token-escrita-bot"
+    def test_escrita_sai_com_o_token_do_bot(self):
+        velho = next(c.id for c in self.leitor().comentarios("ETE-10") if "velho" in c.texto)
         out = self.rodar()
-        self.assertIn("ticket WES-10: comentário e estado = Needs rework", out)
-        escritas = self.escritas()
-        self.assertEqual(sorted({(p["metodo"], p["caminho"]) for p in escritas}),
-                         [("DELETE", "/api/issues/WES-10/comments/4-2"), ("POST", "/api/issues/WES-10"),
-                          ("POST", "/api/issues/WES-10/comments")])
-        self.assertEqual({p["autorizacao"] for p in escritas}, {"Bearer token-escrita-bot"})
+        self.assertIn("ticket ETE-10: comentário e estado = Reprovado", out)
+        self.assertEqual(sorted(set(self.escritas())),
+                         [("DELETE", f"/api/tracker/issues/ETE-10/comments/{velho}"),
+                          ("PATCH", "/api/tracker/issues/ETE-10"), ("POST", "/api/tracker/issues/ETE-10/comments")])
+        comentarios = self.leitor().comentarios("ETE-10")
+        textos = [c.texto for c in comentarios]
+        self.assertFalse(any("velho" in t for t in textos))
+        novo = [c for c in comentarios if "achado" in c.texto]
+        self.assertEqual(len(novo), 1)
+        self.assertEqual(novo[0].autor.apelido, "claudebot")
+        self.assertEqual(self.estado("ETE-10"), "Reprovado")
 
-    def test_sem_token_de_escrita_nao_escreve_com_o_token_da_ari(self):
+
+class RotaPadraoEngageSemBot(RotaPadraoEngage):
+    def test_sem_token_do_bot_nao_escreve_com_o_token_da_ari(self):
+        os.environ["YOUTRACK_WRITE_TOKEN"] = "token-escrita-velho"
         out = self.rodar()
-        self.assertIn("ticket WES-10: PULADO SemTokenDoBot", out)
+        self.assertIn("ticket ETE-10: PULADO SemTokenDoBot", out)
         self.assertEqual(self.escritas(), [])
+        self.assertEqual(len(self.comentarios("ETE-10")), 2)
 
 
 if __name__ == "__main__":
