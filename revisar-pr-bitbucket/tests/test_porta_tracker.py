@@ -313,7 +313,7 @@ CENARIO_ETE10 = {
 
 class RotaPadraoEngage(ComSimulador):
     tokens = {}
-    credenciais = {"ENGAGE_TOKEN_ARI": TOKEN_ARI}
+    credenciais = {"ENGAGE_TOKEN_ARI": "ari"}
 
     def setUp(self):
         super().setUp()
@@ -322,7 +322,8 @@ class RotaPadraoEngage(ComSimulador):
         self.addCleanup(self.sim.derrubar)
         (self.pasta / "tracker.conf").write_text('padrao = "engage"\n[engage]\nlogin_bot = "Claude_Bot"\n')
         (self.pasta / "env.engage").write_text("")
-        self.env.update({"ENGAGE_URL": self.sim.url, **self.credenciais,
+        valores = {"bot": TOKEN_BOT, "ari": TOKEN_ARI}
+        self.env.update({"ENGAGE_URL": self.sim.url, **{k: valores[v] for k, v in self.credenciais.items()},
                          "REVISOR_TICKET_PROJETOS": "ETE", "REVISOR_TICKET_REWORK": "Reprovado"})
         os.environ.update(self.env)
 
@@ -337,7 +338,7 @@ class RotaPadraoEngage(ComSimulador):
 
 
 class RotaPadraoEngageComBot(RotaPadraoEngage):
-    credenciais = {"ENGAGE_TOKEN_ARI": TOKEN_ARI, "ENGAGE_TOKEN_BOT": TOKEN_BOT}
+    credenciais = {"ENGAGE_TOKEN_ARI": "ari", "ENGAGE_TOKEN_BOT": "bot"}
 
     def test_leitura_pela_rota_padrao(self):
         out = self.pasta / "issues"
